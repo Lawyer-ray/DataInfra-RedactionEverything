@@ -348,7 +348,7 @@ def _charsless_block_line_rects(
     inside the merged block (the same containment discovery as
     _narrow_charsless_block_to_lines), then the proven-span alignment and
     the reading-order line split are reused as-is. A cross-line value
-    (「地点：门诊三楼 / 北走廊东侧」) gets one tight rect per line instead
+    (「地点：某楼某层 / 某侧」) gets one tight rect per line instead
     of the whole-paragraph slab. Alignment failure returns None and the
     caller falls back to the argmax single-line narrow, then to the safe
     whole-block mask.
@@ -397,7 +397,7 @@ def split_regions_across_lines(
     match, virtual union block), a region whose box geometrically contains two
     or more char-boxed line blocks and whose text provably aligns onto those
     lines' glyphs is a cross-line value — mask each line tightly instead of
-    the full-width slab (「地点：门诊三楼 / 北走廊东侧」). Alignment reuses
+    the full-width slab (「地点：某楼某层 / 某侧」). Alignment reuses
     the proven-span machinery: unprovable regions are left untouched, so a
     region is never shrunk on a guess.
     """
@@ -576,8 +576,8 @@ def _match_cross_block_entity(
     The value's own line break marks the wrap point: segment 0 must be the
     SUFFIX of some block, middle segments must be whole blocks, and the last
     segment the PREFIX of the following block. Matching is positional — the
-    single-char tail of '刘中\\n琦' is only accepted as the prefix of the
-    block that follows the block ending with '刘中', never anywhere else on
+    single-char tail of '刘甲\\n乙' is only accepted as the prefix of the
+    block that follows the block ending with '刘甲', never anywhere else on
     the page. One region per segment (a wrapped value is physically several
     line pieces); x narrows to proven char boxes when available, y keeps the
     block's line height.
@@ -718,7 +718,7 @@ def match_entities_to_ocr(
 
         if "\n" in entity_text:
             # A value that wraps across OCR blocks arrives with the line break
-            # inside it (HaS tags '刘中\n琦' from the joined page text; the
+            # inside it (HaS tags '刘甲\n某' from the joined page text; the
             # date backstop scans the joined text the same way). No single
             # block contains that string — anchor it as consecutive
             # suffix/whole/prefix runs over adjacent blocks instead.
@@ -990,7 +990,7 @@ def match_entities_to_ocr(
         # Fallback: search in original (unexpanded) blocks
         if not matched and normalized_type == "AMOUNT" and not _digit_retry:
             # Line-wrap recall: the value's tail glyph wrapped to the next OCR
-            # line ('…(￥360000' / '元)…', 0712 房屋合同), so the full entity
+            # line ('…(￥360000' / '元)…', 房屋合同), so the full entity
             # text exists in no single block. An AMOUNT's sensitive payload IS
             # its digit sequence (W3 identity: same digits = same value, cover
             # it); retry the whole precise-match pipeline with the digit

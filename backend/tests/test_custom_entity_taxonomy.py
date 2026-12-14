@@ -159,12 +159,12 @@ class CustomEntityTaxonomyTests(unittest.TestCase):
         self.assertEqual(result[0].type, "BIRTH_DATE")
 
     def test_entity_edge_punctuation_is_not_consumed(self):
-        text = "住广东省深圳市南山区科技园。"
+        text = "住某省某市某某区某某科技园。"
         service = HybridNERService()
         entities = [
             Entity(
                 id="address",
-                text="广东省深圳市南山区科技园。",
+                text="某省某市某某区某某科技园。",
                 type="ADDRESS",
                 start=1,
                 end=len(text),
@@ -176,7 +176,7 @@ class CustomEntityTaxonomyTests(unittest.TestCase):
         result = service._cross_validate(entities, text, {"ADDRESS"})
 
         self.assertEqual(len(result), 1)
-        self.assertEqual(result[0].text, "广东省深圳市南山区科技园")
+        self.assertEqual(result[0].text, "某省某市某某区某某科技园")
         self.assertEqual(result[0].start, 1)
         self.assertEqual(result[0].end, len(text) - 1)
 

@@ -41,7 +41,7 @@ class HaSService:
     BUILTIN_TYPE_GUIDANCE: dict[str, dict[str, Any]] = {
         "ADDRESS": {
             "description": "具体地点、住所地、道路、路口、交汇处、事故地点、办公地点。",
-            "examples": ["南山区深南大道与科苑路交汇处", "广东省深圳市南山区科技园", "某某路88号"],
+            "examples": ["某某大道与某某路交汇处", "某省某市某园区", "某某路88号"],
         },
         "BIRTH_DATE": {
             "description": "自然人的出生日期或生日；带“出生/生日/出生日期”的年月日属于此类，不属于年龄。",

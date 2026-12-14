@@ -118,7 +118,7 @@ def run_paddle_ocr(
     # visual regions are also requested (selecting a seal/signature set
     # require_visual_regions without needing OCR-derived visual regions). Skipping
     # it there left only VL's whole-line, char-box-less blocks, so every text
-    # entity boxed as a full-width slab (phone-photo judgment: 龙继临/和勃 full
+    # entity boxed as a full-width slab (phone-photo judgment: 龙某/和某 full
     # line, addresses collapsed flat).
     use_structure_primary = settings.OCR_STRUCTURE_ENABLED and (
         vl_disabled

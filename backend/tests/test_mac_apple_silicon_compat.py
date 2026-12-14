@@ -187,12 +187,13 @@ def test_smart_residual_gate_keeps_partial_blocks_and_skips_unanchored() -> None
     from app.services.vision.has_text_analysis import _block_residual_ink
 
     # Multi-column block with one anchored value and one unexplained sibling value -> MUST keep
-    two_col = "身份证号码11010119900307461X配偶320102199205121234"
-    assert _block_residual_ink(two_col, ["11010119900307461X"], include_unanchored=False) is not None
+    # IDs are masked placeholders (区划+生日保留 18 位形状, 顺序码与校验位打星) — never real numbers.
+    two_col = "身份证号码11010119900307****配偶32010219920512****"
+    assert _block_residual_ink(two_col, ["11010119900307****"], include_unanchored=False) is not None
     # Unanchored boilerplate sentence -> skipped when include_unanchored=False, kept when True
     boilerplate = "本合同自双方签字盖章之日起生效"
-    assert _block_residual_ink(boilerplate, ["11010119900307461X"], include_unanchored=False) is None
-    assert _block_residual_ink(boilerplate, ["11010119900307461X"], include_unanchored=True) == boilerplate
+    assert _block_residual_ink(boilerplate, ["11010119900307****"], include_unanchored=False) is None
+    assert _block_residual_ink(boilerplate, ["11010119900307****"], include_unanchored=True) == boilerplate
 
 
 def test_tile_retry_excluded_slugs_parsing(monkeypatch: pytest.MonkeyPatch) -> None:

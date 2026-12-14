@@ -2,9 +2,9 @@
 
 红指印 = 红色印泥沉积; 可见沉积的范围是**测量**出来的(chroma>既有可见墨底噪
 的未膨胀连通域 hull), 不是模型预测出来的。LA 框只做存在断言+归属判定(哪些
-印泥属于这枚指印), 其几何被丢弃——实测它欠覆盖(0710 乙方框底 0.247 < 印泥底
+印泥属于这枚指印), 其几何被丢弃——实测它欠覆盖(某合同乙方框底 0.247 < 印泥底
 0.259)、松紧随采样漂, 且 8 标签 A/B 证明换措辞救不了(最好 cov0.93, 中文标签
-在 CT 负样本上全假阳)。物理测量就是 Tracy 要的"完美大小正好框住红色手指印"。
+在 CT 负样本上全假阳)。物理测量就是业务方要的"完美大小正好框住红色手指印"。
 """
 from app.models.schemas import BoundingBox
 from app.services.vision.locate_grounding import LocateAnythingGroundingService
@@ -28,7 +28,7 @@ def _snap(monkeypatch, boxes, comps):
 
 
 def test_box_becomes_exactly_the_ink_hull(monkeypatch):
-    # the real 0710 geometry: LA box under-covers the ink bottom AND carries slack
+    # the real repro geometry: LA box under-covers the ink bottom AND carries slack
     fp = _box("fingerprint", 0.297, 0.200, 0.097, 0.047)
     comps = [(0.306, 0.203, 0.056, 0.056)]
     out = _snap(monkeypatch, [fp], comps)
@@ -37,8 +37,8 @@ def test_box_becomes_exactly_the_ink_hull(monkeypatch):
 
 
 def test_one_loose_box_over_two_prints_splits_per_deposit(monkeypatch):
-    # 0710 农业合同: one LA box straddled both prints (and the signature
-    # between them) — the union hull was the "刘悦上面那个指纹框太大" bug.
+    # 某农业合同: one LA box straddled both prints (and the signature
+    # between them) — the union hull was the "刘某上面那个指纹框太大" bug.
     # A connected component IS a separate deposit: one exact box per print.
     fp = _box("fingerprint", 0.275, 0.155, 0.150, 0.104)
     comps = [(0.350, 0.157, 0.059, 0.044), (0.306, 0.203, 0.056, 0.056)]

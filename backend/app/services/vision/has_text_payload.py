@@ -129,7 +129,7 @@ def _compact_text(text: str | None) -> str:
 
 
 # PaddleOCR-VL renders form-blank fills as math markup: $ \underline{2025} $,
-# $ \underline{\text{河南新乡市}} $. The wrappers are rendering directives, not
+# $ \underline{\text{某市某区}} $. The wrappers are rendering directives, not
 # page content — chars never carry them, so they poison glyph alignment and
 # leak into region texts. A $...$ segment is markup only when it contains a
 # \command{...}; a bare currency $ never does and is left untouched.

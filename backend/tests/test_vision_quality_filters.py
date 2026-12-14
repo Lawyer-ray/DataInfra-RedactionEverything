@@ -185,16 +185,16 @@ def test_positionless_whole_block_claim_yields_to_dedicated_box() -> None:
     # though the handwriting box pokes a few pixels outside the paragraph
     # (strict containment never fires on real detector output).
     paragraph = OCRTextBlock(
-        text="法定代表人/授权代表（签字）：张伟\n日期：2024年05月28日",
+        text="法定代表人/授权代表（签字）：张某\n日期：2024年05月28日",
         polygon=[[38, 1361], [429, 1361], [429, 1400], [38, 1400]],
     )
     handwriting = OCRTextBlock(
-        text="张伟",
+        text="张某",
         polygon=[[311, 1350], [430, 1350], [430, 1418], [311, 1418]],
     )
 
     regions = match_entities_to_ocr(
-        [paragraph, handwriting], [{"type": "PERSON", "text": "张伟"}]
+        [paragraph, handwriting], [{"type": "PERSON", "text": "张某"}]
     )
 
     assert [(r.left, r.width) for r in regions] == [(311, 119)]
@@ -206,7 +206,7 @@ def test_positionless_claim_yields_to_cropped_region_too() -> None:
     # structure line and was value-cropped there. A cropped hit is position
     # evidence just like a dedicated block — the paragraph claim is redundant.
     paragraph = OCRTextBlock(
-        text="法定代表人/授权代表（签字）：张伟\n日期：2024年05月28日",
+        text="法定代表人/授权代表（签字）：张某\n日期：2024年05月28日",
         polygon=[[38, 1361], [429, 1361], [429, 1400], [38, 1400]],
     )
     date_line = OCRTextBlock(
@@ -231,16 +231,16 @@ def test_whole_block_claim_stays_without_dedicated_box() -> None:
     # dedicated box elsewhere on the page), it must stay — dropping it would
     # be a missed redaction.
     paragraph = OCRTextBlock(
-        text="法定代表人/授权代表（签字）：张伟",
+        text="法定代表人/授权代表（签字）：张某",
         polygon=[[38, 1361], [429, 1361], [429, 1400], [38, 1400]],
     )
     far_away_dedicated = OCRTextBlock(
-        text="张伟",
+        text="张某",
         polygon=[[100, 200], [220, 200], [220, 240], [100, 240]],
     )
 
     regions = match_entities_to_ocr(
-        [paragraph, far_away_dedicated], [{"type": "PERSON", "text": "张伟"}]
+        [paragraph, far_away_dedicated], [{"type": "PERSON", "text": "张某"}]
     )
 
     lefts = sorted(r.left for r in regions)
@@ -464,7 +464,7 @@ def test_clone_text_block_preserves_char_boxes() -> None:
     # the whole line (label included) because the cloned block lost the char
     # boxes that prove where the value sits.
     block = OCRTextBlock(
-        text="户名：上海淞江",
+        text="户名：上海某某",
         polygon=[[0.0, 0.0], [100.0, 0.0], [100.0, 20.0], [0.0, 20.0]],
         confidence=0.97,
         chars=[
@@ -479,21 +479,21 @@ def test_clone_text_block_preserves_char_boxes() -> None:
 
 def test_merge_drops_vl_reread_of_same_line() -> None:
     # The VL pass re-reads an existing structure line with one divergent glyph
-    # (戬/我) or a dropped glyph, plus a slightly wobbled box. Same place with
-    # equal glyph count, or reading a subset of the glyphs, is the same
+    # (江南/江北) or a dropped glyph, plus a slightly wobbled box. Same place
+    # with equal glyph count, or reading a subset of the glyphs, is the same
     # physical line — not new content. Keeping both feeds HaS two variants of
     # one value, and the whole-line VL box (no char boxes) later displaces the
     # value-cropped structure box.
     structure_block = OCRTextBlock(
-        text="开户行：农行上海我浜支行",
+        text="开户行：某某银行江北支行",
         polygon=[[82, 228], [288, 228], [288, 250], [82, 250]],
     )
     equal_count_reread = OCRTextBlock(
-        text="开户行：农行上海戬浜支行",
+        text="开户行：某某银行江南支行",
         polygon=[[82, 231], [290, 231], [290, 251], [82, 251]],
     )
     dropped_glyph_reread = OCRTextBlock(
-        text="开户行：农行上海浜支行",
+        text="开户行：某某银行江支行",
         polygon=[[82, 231], [290, 231], [290, 251], [82, 251]],
     )
 
@@ -501,7 +501,7 @@ def test_merge_drops_vl_reread_of_same_line() -> None:
         [structure_block], [equal_count_reread, dropped_glyph_reread]
     )
 
-    assert [block.text for block in merged] == ["开户行：农行上海我浜支行"]
+    assert [block.text for block in merged] == ["开户行：某某银行江北支行"]
 
 
 def test_merge_keeps_vl_block_reading_more_content() -> None:
@@ -523,26 +523,26 @@ def test_merge_keeps_vl_block_reading_more_content() -> None:
 
 def test_merge_adopts_more_accurate_extra_reading_on_same_line() -> None:
     # VL recognises glyphs more accurately than the PP-OCR line recognizer
-    # (戬浜 vs 我浜). With prefer_extra_text, an equal-glyph-count re-read of
+    # (江南 vs 江北). With prefer_extra_text, an equal-glyph-count re-read of
     # the same line carries its text onto the structure block while the
     # structure geometry and char boxes (value-crop evidence) are kept.
     structure_block = OCRTextBlock(
-        text="开户行：农行上海我浜支行",
+        text="开户行：某某银行江北支行",
         polygon=[[82, 228], [288, 228], [288, 250], [82, 250]],
         chars=[
             {"c": g, "x1": 82 + i * 19, "y1": 228, "x2": 101 + i * 19, "y2": 250}
-            for i, g in enumerate("开户行：农行上海浜支行")
+            for i, g in enumerate("开户行：某某银行江支行")
         ],
     )
     vl_block = OCRTextBlock(
-        text="开户行：农行上海戬浜支行",
+        text="开户行：某某银行江南支行",
         polygon=[[82, 231], [290, 231], [290, 251], [82, 251]],
     )
 
     merged = _merge_ocr_blocks([structure_block], [vl_block], prefer_extra_text=True)
 
     assert len(merged) == 1
-    assert merged[0].text == "开户行：农行上海戬浜支行"  # VL reading wins
+    assert merged[0].text == "开户行：某某银行江南支行"  # VL reading wins
     assert len(merged[0].chars) == 11  # structure char boxes kept
     assert merged[0].bbox == (82, 228, 290, 251)  # union, never under-covers
 
@@ -553,18 +553,18 @@ def test_merge_adopts_fuller_extra_reading_of_same_pixels() -> None:
     # structure block with the union box; it is not a second block that would
     # later displace the value-cropped one.
     structure_block = OCRTextBlock(
-        text="户名：上海淞江减器集团有限公司",
+        text="户名：上海某某减器集团有限公司",
         polygon=[[82, 195], [354, 195], [354, 218], [82, 218]],
     )
     vl_block = OCRTextBlock(
-        text="户名：上海淞江减震器集团有限公司",
+        text="户名：上海某某减震器集团有限公司",
         polygon=[[80, 196], [360, 196], [360, 219], [80, 219]],
     )
 
     merged = _merge_ocr_blocks([structure_block], [vl_block], prefer_extra_text=True)
 
     assert len(merged) == 1
-    assert merged[0].text == "户名：上海淞江减震器集团有限公司"
+    assert merged[0].text == "户名：上海某某减震器集团有限公司"
     assert merged[0].bbox == (80, 195, 360, 219)  # union of both boxes
 
 
@@ -574,18 +574,18 @@ def test_value_crop_survives_equal_length_char_divergence() -> None:
     # the digits' own token box is trustworthy — the account number crops to
     # its digits instead of masking the 帐号： label as a full line.
     block = OCRTextBlock(
-        text="帐号： 03832700040031040",
+        text="帐号： 00000000000000000",
         polygon=[[100, 0], [400, 0], [400, 20], [100, 20]],
         chars=[
             {"c": "账", "x1": 100, "y1": 0, "x2": 120, "y2": 20},
             {"c": "号", "x1": 120, "y1": 0, "x2": 140, "y2": 20},
             {"c": "：", "x1": 140, "y1": 0, "x2": 150, "y2": 20},
-            {"c": "03832700040031040", "x1": 150, "y1": 0, "x2": 400, "y2": 20},
+            {"c": "00000000000000000", "x1": 150, "y1": 0, "x2": 400, "y2": 20},
         ],
     )
 
     regions = match_entities_to_ocr(
-        [block], [{"type": "BANK_CARD", "text": "03832700040031040"}]
+        [block], [{"type": "BANK_CARD", "text": "00000000000000000"}]
     )
 
     assert len(regions) == 1
@@ -594,50 +594,50 @@ def test_value_crop_survives_equal_length_char_divergence() -> None:
 
 
 def test_value_crop_covers_span_with_interior_char_gap() -> None:
-    # 开户行 line: the char list drops one interior glyph (我). The span's
+    # 开户行 line: the char list drops one interior glyph (江). The span's
     # first and last glyphs still have corresponding boxes and char boxes run
     # left-to-right, so their union covers the gap — the bank name crops while
     # the 开户行： label stays out.
-    glyphs = ["开", "户", "行", "：", "农", "行", "上", "海", "我", "浜", "支", "行"]
+    glyphs = ["开", "户", "行", "：", "某", "某", "银", "行", "江", "北", "支", "行"]
     chars = [
         {"c": g, "x1": 100 + i * 20, "y1": 0, "x2": 120 + i * 20, "y2": 20}
         for i, g in enumerate(glyphs)
-        if g != "我"
+        if g != "江"
     ]
     block = OCRTextBlock(
-        text="开户行：农行上海我浜支行",
+        text="开户行：某某银行江北支行",
         polygon=[[100, 0], [340, 0], [340, 20], [100, 20]],
         chars=chars,
     )
 
     regions = match_entities_to_ocr(
-        [block], [{"type": "BANK_NAME", "text": "农行上海我浜支行"}]
+        [block], [{"type": "BANK_NAME", "text": "某某银行江北支行"}]
     )
 
     assert len(regions) == 1
-    assert (regions[0].left, regions[0].width) == (180, 160)  # 农(180) .. 行(340)
+    assert (regions[0].left, regions[0].width) == (180, 160)  # 某(180) .. 行(340)
 
 
 def test_value_crop_recovers_missing_span_edge_from_neighbour() -> None:
-    # The service sometimes drops a leading char box (chars 9000... under text
-    # 89000...). The span's first glyph 8 has no box, so a union of the remaining
+    # The service sometimes drops a leading char box (chars 000... under text
+    # 80000...). The span's first glyph 8 has no box, so a union of the remaining
     # boxes (175..) would leave it readable. The neighbour just outside the span
     # — the colon ending at x=150 — bounds the entity's left edge, so the crop
     # starts at 150 and covers the unboxed 8 (150..175) without masking the
     # whole block (the 帐号 label at 100..150 stays out).
     block = OCRTextBlock(
-        text="帐号：89000123456",
+        text="帐号：80000000000",
         polygon=[[100, 0], [400, 0], [400, 20], [100, 20]],
         chars=[
             {"c": "帐", "x1": 100, "y1": 0, "x2": 120, "y2": 20},
             {"c": "号", "x1": 120, "y1": 0, "x2": 140, "y2": 20},
             {"c": "：", "x1": 140, "y1": 0, "x2": 150, "y2": 20},
-            {"c": "9000123456", "x1": 175, "y1": 0, "x2": 400, "y2": 20},
+            {"c": "0000000000", "x1": 175, "y1": 0, "x2": 400, "y2": 20},
         ],
     )
 
     regions = match_entities_to_ocr(
-        [block], [{"type": "BANK_CARD", "text": "89000123456"}]
+        [block], [{"type": "BANK_CARD", "text": "80000000000"}]
     )
 
     assert len(regions) == 1
@@ -712,10 +712,10 @@ def test_cross_line_split_grows_collapsed_char_band_to_row_height() -> None:
             ],
         )
 
-    b1 = line_block("门诊三楼", 100, 114)
-    b2 = line_block("北走廊东侧", 140, 154)
+    b1 = line_block("某院三层", 100, 114)
+    b2 = line_block("某走廊东侧", 140, 154)
     region = SensitiveRegion(
-        text="门诊三楼北走廊东侧", entity_type="ADDRESS",
+        text="某院三层某走廊东侧", entity_type="ADDRESS",
         left=100, top=100, width=300, height=70, confidence=1.0, source="text_match",
     )
 
@@ -734,7 +734,7 @@ def test_large_font_header_grows_to_its_own_glyph_height() -> None:
     # BODY line grid leaves its mask flat — a sliver of the tall glyph. The box
     # must grow to the header's OWN glyph size (its wide CJK em), bounded by its
     # block, never using the body grid as a ceiling for a bigger font.
-    body_text = "住昆明市盘龙区茨坝小空山七号"
+    body_text = "住某省某市某区某某某路某号院"
     body = OCRTextBlock(
         text=body_text,
         polygon=[[100, 200], [100 + len(body_text) * 20, 200],
@@ -771,7 +771,7 @@ def test_latin_value_keeps_body_grid_and_never_uses_glyph_width() -> None:
     # byte-identical to before the per-entity em was added. This is what stopped
     # per-char sizing from leaking tall Latin glyphs (Latin width << Latin
     # height): width is never used as height here.
-    body_text = "住昆明市盘龙区茨坝小空山七号"
+    body_text = "住某省某市某区某某某路某号院"
     body = OCRTextBlock(
         text=body_text,
         polygon=[[100, 200], [100 + len(body_text) * 20, 200],

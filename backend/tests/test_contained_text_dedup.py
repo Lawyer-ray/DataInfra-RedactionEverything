@@ -1,6 +1,6 @@
 """换行标题产生的重叠碎片框去重 (19合同 项目名称 "货合同"碎片).
 
-OCR 把换行标题 "海油工程...供货合同" 同时返回整条 + 行碎片, 匹配后行2 上出现一个
+OCR 把换行标题 "某某工程—某某油田供货合同" 同时返回整条 + 行碎片, 匹配后行2 上出现一个
 "货合同"小框, ~97% 落在同类型的大框内。IoU 去重因体量差过大(IoU≈0.20)漏掉它,
 按"较小框被包含率"再补一刀: ≥0.85 被同类型更大框包含 = 冗余, 丢小框留大框(遮盖
 覆盖不缩)。同类型才合并——跨类型是模型断言的不同实体 [[test_cross_type_no_merge]]。
@@ -24,8 +24,8 @@ def _box(btype, x, y, w, h, id_, text=""):
 
 
 def test_wrapped_title_fragment_dropped():
-    a = _box("PROJECT_NAME", 11, 8, 456, 28, "A", "海油工程-深技服渤中34-1油田低压压缩机橇供货合同")
-    b = _box("PROJECT_NAME", 10, 44, 264, 31, "B", "海油工程-深技服渤中34-1油田低压压缩机橇供货合同")
+    a = _box("PROJECT_NAME", 11, 8, 456, 28, "A", "某某工程—某某油田供货合同")
+    b = _box("PROJECT_NAME", 10, 44, 264, 31, "B", "某某工程—某某油田供货合同")
     c = _box("PROJECT_NAME", 210, 47, 60, 29, "C", "货合同")
     kept = {r.id for r in VisionService()._drop_contained_same_type_text([a, b, c])}
     assert "C" not in kept, "货合同 碎片被 B 包含,应丢"

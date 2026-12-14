@@ -255,7 +255,7 @@ def _block_search_text(block: OCRTextBlock) -> str:
     )
     # Most char glyphs align in order with the label -> SAME content, the char
     # recognizer merely read a few glyphs differently (rare-char variance:
-    # label 洪棘颢 vs char boxes 洪棘题 / a dropped 颢). HaS matched the LABEL,
+    # label 洪某颢 vs char boxes 洪某题 / a dropped 颢). HaS matched the LABEL,
     # so keep it; switching to the divergent char text drops the entity
     # entirely (the name never gets a box). Only a WHOLESALE mismatch — the
     # duplicated-box pathology, where the chars spell UNRELATED content and

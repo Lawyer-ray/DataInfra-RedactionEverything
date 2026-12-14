@@ -1,13 +1,13 @@
 """同文本重叠框: 仅当"更紧的孪生框是完整span证明"才丢更宽的 (保覆盖新语义).
 
-手写身份证号被读乱, 字符对齐横跨了合并的两列 OCR 块, 于是同一个值 '4021198901031424'
+手写身份证号被读乱, 字符对齐横跨了合并的两列 OCR 块, 于是同一个值 '4021XXXXXXXX1424'
 同时产出正确紧框(右列 W=188)和错误满宽框(整行 W=587)。同类型+同文本+重叠 ⇒ 同一个
 值的多次定位。但只有当紧框来自「首末glyph都证明」的完整span证明(span_proven_ids)时,
 才敢丢更宽的孪生框——紧框已覆盖该值全部字形, 丢宽框不会露出尾字。
 
 若紧框只是 argmax 部分匹配(可能只盖了 'X12345' 的 '123'), 它不是证明, 宽框必须保留,
 否则尾字漏遮。泄露安全: 只对"同文本+重叠+紧框完整证明"三条同时成立才合并。真几何来自
-服务器复现 (页面 800px 宽)。
+服务器复现 (页面 800px 宽)。用例里的号值一律是掩码占位, 不是真实证件号。
 """
 from app.services.ocr_has_vision_service import SensitiveRegion
 from app.services.vision.ocr_entity_match import _prune_looser_same_text_boxes
@@ -21,8 +21,8 @@ def _r(etype, left, top, width, height, text=""):
 
 
 def test_wide_same_text_twin_dropped_when_tight_is_span_proven():
-    wide = _r("ID_CARD", 165, 201, 587, 41, "4021198901031424")   # 满宽整行
-    tight = _r("ID_CARD", 575, 188, 188, 51, "4021198901031424")  # 右列紧框, 完整span证明
+    wide = _r("ID_CARD", 165, 201, 587, 41, "4021XXXXXXXX1424")   # 满宽整行
+    tight = _r("ID_CARD", 575, 188, 188, 51, "4021XXXXXXXX1424")  # 右列紧框, 完整span证明
     out = _prune_looser_same_text_boxes([wide, tight], span_proven_ids={id(tight)})
     ids = [id(r) for r in out]
     assert id(tight) in ids and id(wide) not in ids
@@ -47,7 +47,7 @@ def test_complete_span_proof_drops_wide():
 def test_different_text_same_type_both_kept():
     # 甲/乙两个不同身份证号, 即使重叠也各留(不同值), 与证明无关
     a = _r("ID_CARD", 286, 190, 148, 51, "20120198712071242")
-    b = _r("ID_CARD", 165, 201, 587, 41, "4021198901031424")  # 宽, 但文本不同
+    b = _r("ID_CARD", 165, 201, 587, 41, "4021XXXXXXXX1424")  # 宽, 但文本不同
     out = _prune_looser_same_text_boxes([a, b], span_proven_ids={id(a), id(b)})
     assert len(out) == 2
 

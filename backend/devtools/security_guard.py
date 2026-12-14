@@ -50,6 +50,10 @@ from pathlib import Path
 SOURCE_DIR_PREFIXES = ("backend/app/", "backend/scripts/", "scripts/")
 #: 自动生成、体量大、内容由代码决定的文件：隐私检查跳过。
 PRIVACY_SKIP_BASENAMES = ("openapi.json", "api-schema.d.ts")
+#: 只跳过**语义层**：产品预设里的 examples 是天生的「格式示范」（银行账号长什么样、
+#: 社保号长什么样），语义模型会把每一个都当成真数据报——它们的正则层照，真号码
+#: （校验位合法 / Luhn 合法）照样会被拦下。
+LLM_PRIVACY_SKIP_BASENAMES = ("preset_entity_types.json", "preset_pipeline_types.json")
 #: 整目录跳过：`e2e/corpus/**` 是脱敏功能的**输入语料**，按设计就包含仿真证件/合同/病历，
 #: 扫它等于扫产品自身的测试素材（且它被刻意写成真人真事的形状，用来验召回）。
 PRIVACY_SKIP_PREFIXES = ("e2e/corpus/",)
@@ -182,7 +186,7 @@ def _env_int(name: str, default: int) -> int:
 
 CJK_PATTERN = re.compile(r"[\u4e00-\u9fa5]")
 LLM_PRIVACY_CHUNK_LINES = 40
-LLM_PRIVACY_MAX_CHARS = 24_000
+LLM_PRIVACY_MAX_CHARS = _env_int("PRIVACY_LLM_MAX_CHARS", 24_000)
 LLM_PRIVACY_LINE_CHARS = 300
 LLM_PRIVACY_MAX_TOKENS = 3000
 LLM_PRIVACY_TIMEOUT_S = 60
@@ -190,7 +194,7 @@ LLM_PRIVACY_CONCURRENCY = _env_int("PRIVACY_LLM_CONCURRENCY", 3)
 LLM_PRIVACY_RETRY_ATTEMPTS = _env_int("PRIVACY_LLM_RETRY_ATTEMPTS", 4)
 LLM_PRIVACY_RETRY_BACKOFF_S = 4
 #: 模型自己在理由里说「应放行 / 虚构 / 示例」的条目不算命中
-LLM_REASON_PASS_PATTERN = re.compile(r"放行|虚构|示例")
+LLM_REASON_PASS_PATTERN = re.compile(r"放行|虚构|示例|非当事人|非隐私|非个人信息|不是隐私|不构成隐私")
 
 LLM_PRIVACY_SYSTEM_PROMPT = """你是代码仓库的隐私合规审查员。仓库会公开（或至少交付给外部），任何真实当事人信息都不得入库。
 下面是即将提交的新增文本行，格式「编号|内容」。请找出含有**真实隐私**的行：
@@ -265,7 +269,15 @@ def _added_lines(filepath: str, mode: str, base: str | None, head: str) -> list[
 
 def _candidates(files: list[str], mode: str, base: str | None, head: str) -> list[str]:
     if files:
-        return files
+        # 传目录要展开成文件：否则会被当成一个不可读的路径，静默变成「没有新增行」
+        expanded: list[str] = []
+        for entry in files:
+            path = Path(entry)
+            if path.is_dir():
+                expanded.extend(str(candidate) for candidate in sorted(path.rglob("*")) if candidate.is_file())
+            else:
+                expanded.append(entry)
+        return expanded
     if mode == "all":
         # 审计要看得到「还没 add 的新文件」——那正是泄漏最容易藏的地方
         tracked = _run_git(["git", "ls-files"])
@@ -324,6 +336,18 @@ def _valid_bank_card_checksum(digits: str) -> bool:
                 value -= 9
         total += value
     return total % 10 == 0
+
+
+def _only_public_emails(text: str) -> bool:
+    """文本里的邮箱全都是公开发布域（example.*、alumni.nd.edu 等）→ 不算命中。"""
+    emails = EMAIL_PATTERN.findall(text)
+    if not emails:
+        return False
+    for email in emails:
+        domain = email.rsplit("@", 1)[-1].lower()
+        if not any(domain == allowed or domain.endswith("." + allowed) for allowed in ALLOWED_EMAIL_DOMAINS):
+            return False
+    return True
 
 
 def _is_anonymized(name: str) -> bool:
@@ -498,7 +522,7 @@ def _collect_llm_lines(files: list[str], mode: str, base: str | None, head: str)
     """送审候选：含中文、未豁免的新增行（纯代码/URL/数字行不会有人名机构名，不送省 token）。"""
     out: list[tuple[str, int, str]] = []
     for filepath in _candidates(files, mode, base, head):
-        if _skippable(filepath):
+        if _skippable(filepath) or Path(filepath).name in LLM_PRIVACY_SKIP_BASENAMES:
             continue
         for lineno, content in _added_lines(filepath, mode, base, head):
             if _has_allowlist_marker(content) or not CJK_PATTERN.search(content):
@@ -587,6 +611,8 @@ def _review_chunk(settings: dict[str, str], chunk: list[tuple[str, int, str]]) -
         # 模型偶尔一边说「虚构应放行」一边照样输出条目，这里用确定性规则兜住
         if (evidence and _is_anonymized(evidence)) or LLM_REASON_PASS_PATTERN.search(reason):
             continue
+        if evidence and _only_public_emails(evidence):
+            continue  # LICENSE / README 里的商务联系邮箱是公开发布的信息，不是泄漏
         filepath, lineno, _ = chunk[idx]
         findings.append(
             {
@@ -626,7 +652,7 @@ def check_llm_privacy(files: list[str], mode: str, base: str | None, head: str) 
     workers = max(1, min(len(chunks), LLM_PRIVACY_CONCURRENCY))
     notices = [f"llm-privacy: 复审 {len(candidates)} 行，{len(chunks)} 片 × {workers} 并发（模型 {settings['model']}）"]
     if truncated:
-        notices.append(f"llm-privacy: ⚠️ 超出单次上限，只审了前 {max_lines} 行 / 24000 字符，其余未审")
+        notices.append(f"llm-privacy: ⚠️ 超出单次上限，只审了前 {max_lines} 行 / {LLM_PRIVACY_MAX_CHARS} 字符，其余未审")
     errors: list[str] = []
     with ThreadPoolExecutor(max_workers=workers) as pool:
         results = list(pool.map(lambda chunk: _review_chunk(settings, chunk), chunks))

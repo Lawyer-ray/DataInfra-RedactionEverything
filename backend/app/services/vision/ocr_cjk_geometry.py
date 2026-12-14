@@ -129,7 +129,7 @@ def _document_line_height(blocks: list[OCRTextBlock]) -> float | None:
     The em is the median WIDTH of single CJK glyph boxes (see
     _median_single_cjk_width). One page-level value → every box is the same
     height, immune to any single block's loose / tilted / multi-line polygon,
-    which is what made the wrapped 云A856Z8号 and 日 tower while 小空山7号 read flat.
+    which is what made the wrapped 某A00000号 and 日 tower while 小空山7号 read flat.
     The ratio is calibrated from the real baseline pitch (see
     _calibrated_line_height_ratio), clamped up to the 1.5 floor.
     """
@@ -284,9 +284,9 @@ def _entity_span_char_boxes(
     # Recover a MISREAD span-edge glyph from the proven neighbour just OUTSIDE
     # the span. The entity sits between the char before it and the char after
     # it, both of which are usually common chars the recognizer got right — so
-    # a right-misread last glyph (洪棘颢 read as 洪棘题: 颢 unmatched, dropping
+    # a right-misread last glyph (洪某颢 read as 洪某题: 颢 unmatched, dropping
     # the whole crop and masking the full line) is bounded on the right by the
-    # box of the char that FOLLOWS the entity (已 in …洪棘颢已缴纳), and a
+    # box of the char that FOLLOWS the entity (已 in …洪某颢已缴纳), and a
     # left-misread first glyph by the char that PRECEDES it. Real neighbour
     # boxes, no estimation. Only fires when the entity keeps ≥1 proven interior
     # box (so the recovered edge is still anchored to the entity, not a bare
@@ -320,7 +320,7 @@ def _entity_char_box_line_rects(
     """Per-text-line rects of the proven char boxes.
 
     Merged multi-line blocks make a cross-line entity's x-span union cover
-    the block's full width and height ("地点：门诊三楼 / 北走廊东侧" boxed as
+    the block's full width and height ("地点：某楼某层 / 某侧" boxed as
     one slab). Char boxes arrive in reading order, so a line break is where
     reading order resets leftward — the next box STARTS left of where the
     previous box started. That identity holds on tilted photos where the two
@@ -373,7 +373,7 @@ def _line_rects_from_span_boxes(
     # zero-height y-band, and that rect is grown to its structural row height
     # just below. Filtering zero-height here would drop the whole crop before
     # the grow runs and fall back to masking the full block (the court-judgment
-    # photo's 被告付有才 line boxed as a full-width slab).
+    # photo's 被告付某某 line boxed as a full-width slab).
     rects = [r for r in rects if r[2] > r[0]]
     if not rects:
         return None
@@ -419,7 +419,7 @@ def _line_rects_from_span_boxes(
             # Grown to the tallest floor and clamped to the block polygon by the
             # per-rect grow below — a single block's polygon cannot state its row
             # height reliably (loose, tilt-inflated, or the multi-line line PITCH),
-            # which is why the wrapped 云A856Z8号 and 日 towered while 小空山7号 read
+            # which is why the wrapped 某A00000号 and 日 towered while 小空山7号 read
             # flat, so the polygon caps but never sets the row height.
             row_h = max(floors)
         else:
