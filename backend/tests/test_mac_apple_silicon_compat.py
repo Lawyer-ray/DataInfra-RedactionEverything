@@ -158,3 +158,51 @@ def test_mac_visual_imgsz_bucketing() -> None:
     assert mac_visual.MacVisualService._bucket_imgsz(600, 480) == 640
     assert mac_visual.MacVisualService._bucket_imgsz(876, 620) == 896
     assert mac_visual.MacVisualService._bucket_imgsz(1240, 1753) == 1024
+
+
+def test_mac_visual_detects_narrow_edge_binding_seal_and_health_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    import numpy as np
+
+    import scripts.mac_visual_server as mac_visual
+
+    # Narrow 22x180 red binding-seal sliver touching right edge of 1240x1753 page
+    bgr = np.full((1753, 1240, 3), 255, dtype=np.uint8)
+    bgr[700:880, 1218:1224] = (30, 30, 220)
+    bgr[700:712, 1218:1240] = (30, 30, 220)
+    bgr[868:880, 1218:1240] = (30, 30, 220)
+    seals = mac_visual._detect_red_seals(bgr)
+    assert len(seals) == 1
+    assert seals[0]["x"] > 0.95
+
+    monkeypatch.setattr(mac_visual.service, "ready", True)
+    monkeypatch.setattr(mac_visual.service, "device", "mps")
+    monkeypatch.setattr(mac_visual.service, "gpu_available", True)
+    health = asyncio.run(mac_visual.health())
+    assert health["supports_concurrent_pages"] is True
+
+
+def test_smart_residual_gate_keeps_partial_blocks_and_skips_unanchored() -> None:
+    from app.services.vision.has_text_analysis import _block_residual_ink
+
+    # Multi-column block with one anchored value and one unexplained sibling value -> MUST keep
+    two_col = "身份证号码11010119900307461X配偶320102199205121234"
+    assert _block_residual_ink(two_col, ["11010119900307461X"], include_unanchored=False) is not None
+    # Unanchored boilerplate sentence -> skipped when include_unanchored=False, kept when True
+    boilerplate = "本合同自双方签字盖章之日起生效"
+    assert _block_residual_ink(boilerplate, ["11010119900307461X"], include_unanchored=False) is None
+    assert _block_residual_ink(boilerplate, ["11010119900307461X"], include_unanchored=True) == boilerplate
+
+
+def test_tile_retry_excluded_slugs_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services.vision import locate_grounding
+
+    monkeypatch.setattr(
+        locate_grounding.settings,
+        "VISUAL_TILE_RETRY_EXCLUDE_SLUGS",
+        "official_seal, qr-code",
+        raising=False,
+    )
+    excluded = locate_grounding._tile_retry_excluded_slugs()
+    assert excluded == {"official_seal", "qr_code"}
