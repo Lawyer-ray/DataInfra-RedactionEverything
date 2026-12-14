@@ -335,7 +335,7 @@ const previewTextEntities: ReviewEntity[] = [
   },
   {
     id: 'preview-entity-case',
-    text: '（2026）民终83号',
+    text: '（20XX）某民终某号',
     type: 'CASE_CODE',
     start: 37,
     end: 48,
@@ -459,7 +459,7 @@ export function getPreviewReviewPayload(fileId: string): {
   if (fileId === 'preview-file-contract') {
     return {
       content:
-        '合同主体张宁，身份证号为310101199201013422，关联案件编号为（2026）民终83号，需要在导出前统一处理。',
+        '合同主体张宁，身份证号为310101199201013422，关联案件编号为（20XX）某民终某号，需要在导出前统一处理。',
       entities: previewTextEntities,
       boxes: [],
       imageSrc: '',

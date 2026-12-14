@@ -777,7 +777,7 @@ class HybridNERService:
         high-coverage in-order SUBSEQUENCE of the longer one.
 
         A short / registered form's glyphs all appear, in order, inside the full
-        name (深圳译科技公司 ⊂ 深圳译科技有限公司), so coverage is ~1.0. A differing
+        name (某某科技公司 ⊂ 某某科技有限公司), so coverage is ~1.0. A differing
         core (第一 vs 第二) or a different institution kind (医院 vs 保险) drops
         distinctive glyphs and pushes coverage below the bar, so two orgs sharing
         only a region prefix or a generic 公司 suffix never link. Pure structure —

@@ -38,7 +38,7 @@ def test_list_scoped_to_owner_and_supported_ext(inbox_env):
 
 
 def test_import_registers_and_clears_inbox(inbox_env):
-    src = _put("alice", "doc1.txt", "合同编号 HT-1，张三 13800001111".encode())
+    src = _put("alice", "doc1.txt", "合同编号 HT-1，张三 13800138000".encode())
 
     async def flow():
         result = await fms.import_inbox_files("alice", ["doc1.txt"])

@@ -52,6 +52,13 @@ PRIVACY_LLM_CONCURRENCY=3                    # 可选，默认 3
 PRIVACY_LLM=off                              # 临时关闭语义层
 ```
 
+本机已把 `base_url` / `model`（`kimi-2.6`）写进 `.env`，**只差 `PRIVACY_LLM_API_KEY`**
+（律所网关是 25 位 `sk-` 开头的 key，找 KeyPool 里任意一把）。没填时的典型输出：
+
+```
+llm-privacy: ⚠️ 第 1/1 片未审（RuntimeError: 网关拒绝鉴权（HTTP 401）：PRIVACY_LLM_API_KEY 缺失或失效）
+```
+
 行为约定（重要）：
 
 - **没配置 / 连不上 → 打印提示并放行。** 正则层永远生效，语义层是加成；闸门不能变成「离线就提交不了」。

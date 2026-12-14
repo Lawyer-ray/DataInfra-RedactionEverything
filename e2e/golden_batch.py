@@ -15,7 +15,7 @@ from pathlib import Path
 from common import BASE_URL, login, run
 
 FILES = {
-    "e2e_batch_a.txt": "服务合同\n甲方代表：王强，电话 13911112222，身份证 110101198501012345。\n",
+    "e2e_batch_a.txt": "服务合同\n甲方代表：王强，电话 13900000001，身份证 110101198501012345。\n",
     "e2e_batch_b.txt": "采购订单\n联系人：赵敏，邮箱 zhaomin@example.com，地址：上海市浦东新区世纪大道100号。\n",
 }
 

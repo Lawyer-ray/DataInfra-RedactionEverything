@@ -59,14 +59,14 @@ def test_canonical_image_text_type_preserves_custom_ids():
 
 
 def _resume_blocks():
-    # 真实简历版式的关键行（智联导出 PDF 文字层，简历详情-焦先生）
+    # 真实简历版式的关键行（智联导出 PDF 文字层，简历详情-某先生）
     lines = [
-        "焦先生",
+        "某先生",
         "男",
         "36岁 (1988年4月)",
         "求职期望",
         "咨询项目经理 2.8万-3.5万/月",
-        "芬碳资产管理咨询（北京）有限公司",
+        "某某科技有限公司",
         "咨询项目管理 （咨询项目经理）",
         "10K-15K/月",
         "2015.05 - 2016.04 (11个月)",
@@ -88,7 +88,7 @@ def test_run_has_text_analysis_queries_names_and_maps_back_to_custom_ids():
     client = _StubHaSClient({
         "薪酬": ["2.8万-3.5万/月", "10K-15K/月"],
         "年龄（岁）": ["36岁"],
-        "姓名": ["焦先生"],
+        "姓名": ["某先生"],
     })
     entities = asyncio.run(
         run_has_text_analysis(
@@ -110,7 +110,7 @@ def test_run_has_text_analysis_queries_names_and_maps_back_to_custom_ids():
         by_type.setdefault(entity["type"], []).append(entity["text"])
     assert by_type.get("custom_ocr_has_mr1v6ogy") == ["2.8万-3.5万/月", "10K-15K/月"]
     assert by_type.get("custom_ocr_has_ab12cd34") == ["36岁"]
-    assert by_type.get("PERSON") == ["焦先生"]
+    assert by_type.get("PERSON") == ["某先生"]
 
 
 def test_match_entities_to_ocr_keeps_custom_type_on_regions():

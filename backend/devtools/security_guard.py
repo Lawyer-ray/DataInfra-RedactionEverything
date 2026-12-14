@@ -95,6 +95,8 @@ FAKE_PHONE_NUMBERS = frozenset(
 CN_MOBILE_PATTERN = re.compile(r"(?<!\d)(?:\+?86[-\s]?)?(1[3-9]\d{9})(?!\d)")
 CN_LANDLINE_PATTERN = re.compile(r"(?<!\d)0\d{2,3}-\d{7,8}(?!\d)")
 EMAIL_PATTERN = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+#: 公开发布的联系邮箱与占位域：LICENSE / README 里的商务邮箱是「愿意被找到」的，不是泄漏
+ALLOWED_EMAIL_DOMAINS = ("example.com", "example.org", "alumni.nd.edu", "noreply.github.com")
 
 #: 统一社会信用代码（18 位，GB 32100）
 USCC_PATTERN = re.compile(r"(?<![0-9A-Za-z])[159Y][1239][0-9A-HJ-NPQRTUWXY]{16}(?![0-9A-Za-z])")
@@ -348,7 +350,12 @@ def _privacy_hit(content: str) -> str | None:
         return "检测到疑似手机号，请脱敏（如 138****1234）；确属假数据在行尾加 privacy-allow"
     if CN_LANDLINE_PATTERN.search(content) and not PLACEHOLDER_PATTERN.search(content):
         return "检测到疑似座机号，请脱敏；确属假数据在行尾加 privacy-allow"
-    if EMAIL_PATTERN.search(content) and not PLACEHOLDER_PATTERN.search(content):
+    for match in EMAIL_PATTERN.finditer(content):
+        if PLACEHOLDER_PATTERN.search(content):
+            break
+        domain = match.group(0).rsplit("@", 1)[-1].lower()
+        if any(domain == allowed or domain.endswith("." + allowed) for allowed in ALLOWED_EMAIL_DOMAINS):
+            continue
         return "检测到疑似邮箱地址，请脱敏或改成 example.com 占位"
     for match in USCC_PATTERN.finditer(content):
         if PLACEHOLDER_PATTERN.search(match.group(0)):
@@ -506,8 +513,13 @@ def _call_llm(settings: dict[str, str], prompt: str) -> str:
     )
     if settings["api_key"]:
         request.add_header("Authorization", f"Bearer {settings['api_key']}")
-    with urllib.request.urlopen(request, timeout=LLM_PRIVACY_TIMEOUT_S) as response:  # noqa: S310
-        payload = json.loads(response.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(request, timeout=LLM_PRIVACY_TIMEOUT_S) as response:  # noqa: S310
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise RuntimeError(f"网关拒绝鉴权（HTTP {exc.code}）：PRIVACY_LLM_API_KEY 缺失或失效") from exc
+        raise RuntimeError(f"网关返回 HTTP {exc.code}") from exc
     choices = payload.get("choices") or []
     if not choices:
         return ""
@@ -518,8 +530,8 @@ def _review_chunk(settings: dict[str, str], chunk: list[tuple[str, int, str]]) -
     prompt = "\n".join(f"{idx}|{content}" for idx, (_, _, content) in enumerate(chunk))
     try:
         text = _call_llm(settings, prompt)
-    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-        return [], f"{exc.__class__.__name__}: {str(exc)[:120]}"
+    except (urllib.error.URLError, TimeoutError, OSError, RuntimeError, json.JSONDecodeError) as exc:
+        return [], f"{exc.__class__.__name__}: {str(exc)[:160]}"
     findings: list[dict] = []
     for item in _parse_json_array(text) or []:
         idx = item.get("id")

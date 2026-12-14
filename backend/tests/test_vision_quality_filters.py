@@ -4,9 +4,9 @@ from app.core.config import settings
 from app.services.ocr_has_vision_service import OCRTextBlock, SensitiveRegion
 from app.services.ocr_service import OCRItem
 from app.services.vision.ocr_pipeline import (
+    _amount_value_signature,
     _clone_text_block,
     _dedupe_ocr_regions,
-    _amount_value_signature,
     _merge_ocr_blocks,
     match_entities_to_ocr,
     reconstruct_visual_line_blocks,
@@ -22,7 +22,7 @@ def test_visual_line_reconstruction_joins_split_ocr_text_generically() -> None:
             confidence=0.98,
         ),
         OCRTextBlock(
-            text="工程服务有限公司",
+            text="某某科技有限公司",
             polygon=[[175, 38], [320, 38], [320, 70], [175, 70]],
             confidence=0.98,
         ),
@@ -30,7 +30,7 @@ def test_visual_line_reconstruction_joins_split_ocr_text_generically() -> None:
 
     reconstructed = reconstruct_visual_line_blocks(blocks)
 
-    assert [block.text for block in reconstructed] == ["海南工程服务有限公司"]
+    assert [block.text for block in reconstructed] == ["海南某某科技有限公司"]
 
 
 def test_visual_line_match_maps_split_entity_to_union_box() -> None:
@@ -43,7 +43,7 @@ def test_visual_line_match_maps_split_entity_to_union_box() -> None:
             confidence=0.98,
         ),
         OCRTextBlock(
-            text="工程服务有限公司",
+            text="某某科技有限公司",
             polygon=[[175, 38], [320, 38], [320, 70], [175, 70]],
             confidence=0.98,
         ),
@@ -51,7 +51,7 @@ def test_visual_line_match_maps_split_entity_to_union_box() -> None:
 
     regions = match_entities_to_ocr(
         reconstruct_visual_line_blocks(blocks),
-        [{"type": "COMPANY_NAME", "text": "海南工程服务有限公司"}],
+        [{"type": "COMPANY_NAME", "text": "海南某某科技有限公司"}],
     )
 
     assert len(regions) == 1
@@ -253,12 +253,12 @@ def test_nested_same_entity_regions_keep_tightest_box() -> None:
     # yields nested regions for one physical instance. The outer paragraph-
     # sized region is redundant evidence of the same value and is dropped; the
     # tight line box keeps the entity pixels covered.
-    line = _flat_block("联系人：沈样涛", 280, 312, 280, 42)
-    paragraph = _flat_block("甲方信息\n联系人：沈样涛\n电话：13451775049", 228, 254, 1546, 150)
+    line = _flat_block("联系人：沈某涛", 280, 312, 280, 42)
+    paragraph = _flat_block("甲方信息\n联系人：沈某涛\n电话：13800138000", 228, 254, 1546, 150)
 
     regions = match_entities_to_ocr(
         [line, paragraph],
-        [{"type": "PERSON", "text": "沈样涛"}],
+        [{"type": "PERSON", "text": "沈某涛"}],
     )
 
     assert len(regions) == 1
@@ -384,14 +384,14 @@ def _ocr_item(text: str, x: float, y: float, width: float, height: float) -> OCR
 
 
 def _seal_fragment_fixture() -> tuple[list[OCRItem], list[OCRItem]]:
-    # 信创合同 p5: the red seal crushes 纳达信息服务有限 so structure only sees
+    # 信创合同 p5: the red seal crushes 某某信息服务有限 so structure only sees
     # the two fragments; the VL full-page pass reads the whole line.
     structure_items = [
         _ocr_item("甲方（盖章）：苏州市", 0.05, 0.50, 0.40, 0.05),
         _ocr_item("公司", 0.85, 0.50, 0.10, 0.05),
     ]
     vl_items = [
-        _ocr_item("甲方（盖章）：苏州市纳达信息服务有限公司", 0.05, 0.50, 0.90, 0.05),
+        _ocr_item("甲方（盖章）：苏州市某某信息服务有限公司", 0.05, 0.50, 0.90, 0.05),
     ]
     return structure_items, vl_items
 
@@ -415,7 +415,7 @@ def test_structure_primary_merges_vl_supplement_blocks(monkeypatch) -> None:
     assert service.vl_calls == 1
     texts = [block.text for block in blocks]
     assert texts[:2] == ["甲方（盖章）：苏州市", "公司"]  # structure blocks first
-    assert "甲方（盖章）：苏州市纳达信息服务有限公司" in texts
+    assert "甲方（盖章）：苏州市某某信息服务有限公司" in texts
     assert visual_regions == []
 
 
@@ -512,13 +512,13 @@ def test_merge_keeps_vl_block_reading_more_content() -> None:
         polygon=[[50, 200], [250, 200], [250, 220], [50, 220]],
     )
     vl_block = OCRTextBlock(
-        text="甲方（盖章）：苏州市纳达信息服务有限公司",
+        text="甲方（盖章）：苏州市某某信息服务有限公司",
         polygon=[[50, 200], [420, 200], [420, 220], [50, 220]],
     )
 
     merged = _merge_ocr_blocks([structure_block], [vl_block])
 
-    assert "甲方（盖章）：苏州市纳达信息服务有限公司" in [b.text for b in merged]
+    assert "甲方（盖章）：苏州市某某信息服务有限公司" in [b.text for b in merged]
 
 
 def test_merge_adopts_more_accurate_extra_reading_on_same_line() -> None:
@@ -666,7 +666,7 @@ def test_visual_region_fallback_keeps_structure_blocks_primary(monkeypatch) -> N
     assert service.vl_calls == 1
     texts = [block.text for block in blocks]
     assert texts[:2] == ["甲方（盖章）：苏州市", "公司"]  # structure blocks first
-    assert "甲方（盖章）：苏州市纳达信息服务有限公司" in texts
+    assert "甲方（盖章）：苏州市某某信息服务有限公司" in texts
 
 
 def test_uppercase_amount_entity_crops_to_its_glyphs() -> None:

@@ -3,11 +3,11 @@ from app.services.has_client import HaSClient
 
 def test_try_parse_json_object_accepts_json_fence():
     mode, parsed = HaSClient._try_parse_json_object(
-        '```json\n{"公司名称":["海南工程服务有限公司"]}\n```'
+        '```json\n{"公司名称":["某某科技有限公司"]}\n```'
     )
 
     assert mode in {"fenced", "substring", "json_repair:fenced", "json_repair:substring"}
-    assert parsed == {"公司名称": ["海南工程服务有限公司"]}
+    assert parsed == {"公司名称": ["某某科技有限公司"]}
 
 
 def test_try_parse_json_object_extracts_embedded_object():
@@ -21,8 +21,8 @@ def test_try_parse_json_object_extracts_embedded_object():
 
 def test_try_parse_json_object_repairs_minor_json_damage():
     mode, parsed = HaSClient._try_parse_json_object(
-        '{"姓名":["张三",],"公司名称":["海南工程服务有限公司",],}'
+        '{"姓名":["张三",],"公司名称":["某某科技有限公司",],}'
     )
 
     assert mode.startswith("json_repair")
-    assert parsed == {"姓名": ["张三"], "公司名称": ["海南工程服务有限公司"]}
+    assert parsed == {"姓名": ["张三"], "公司名称": ["某某科技有限公司"]}

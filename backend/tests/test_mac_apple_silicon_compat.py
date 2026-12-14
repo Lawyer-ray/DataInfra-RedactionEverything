@@ -123,12 +123,12 @@ def test_apple_silicon_gpu_memory_query(monkeypatch: pytest.MonkeyPatch) -> None
                 stdout='"PerformanceStatistics" = {"Alloc system memory"=4294967296,"In use system memory"=2147483648}',
             )
         if cmd[0] == "sysctl":
-            return SimpleNamespace(returncode=0, stdout="17179869184\n")
+            return SimpleNamespace(returncode=0, stdout="8589934592\n")
         return SimpleNamespace(returncode=1, stdout="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     mem = gpu_memory._query_gpu_memory_apple_silicon()
-    assert mem == {"used_mb": 2048, "total_mb": 16384}
+    assert mem == {"used_mb": 2048, "total_mb": 8192}
 
 
 def test_mac_ocr_server_rect_conversion_and_health(monkeypatch: pytest.MonkeyPatch) -> None:

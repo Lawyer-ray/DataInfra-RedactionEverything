@@ -209,7 +209,7 @@ def warmup_has_text() -> bool:
                         "role": "user",
                         "content": (
                             'Recognize these entity types: ["姓名","电话"]. '
-                            'Return strict JSON only. <text>张三 电话 13812345678</text>'
+                            'Return strict JSON only. <text>张三 电话 13800138000</text>'
                         ),
                     }
                 ],

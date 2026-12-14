@@ -65,7 +65,7 @@ def _write_demo_customer_csv(path: Path) -> None:
         writer.writerow(
             {
                 "customer_name": "Bob Li",
-                "mobile_phone": "13900139000",
+                "mobile_phone": "13900000001",
                 "email": "bob@example.com",
                 "id_card": "110101198812123456",
                 "billing_amount": "86000",
@@ -108,7 +108,7 @@ def _write_demo_customer_sqlite(path: Path) -> None:
                 ),
                 (
                     "Bob Li",
-                    "13900139000",
+                    "13900000001",
                     "bob@example.com",
                     "110101198812123456",
                     "Beijing Haidian Zhongguancun Street 1",
@@ -213,7 +213,7 @@ def test_business_descriptor_name_columns_are_not_treated_as_person_pii(tmp_path
                 "receiver_name": "张三",
                 "account_name": "李四",
                 "contact_phone": "13800138000",
-                "company_name": "北京智算科技有限公司",
+                "company_name": "某某科技有限公司",
                 "商品名称": "高速交换机",
             }
         )
@@ -420,7 +420,7 @@ def test_short_integer_row_id_stays_technical_identifier(tmp_path, monkeypatch):
                 "id": "2",
                 "customer_name": "Bob Li",
                 "id_card": "110101198812123456",
-                "mobile_phone": "13900139000",
+                "mobile_phone": "13900000001",
             }
         )
 
