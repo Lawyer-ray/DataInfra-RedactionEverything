@@ -13,9 +13,9 @@ from pathlib import Path
 from common import BASE_URL, login, run
 
 PII_TEXT = (
-    "合作备忘录\n甲方联系人：张伟，联系电话 13800138000，"
-    "身份证号 110101199001011234，通讯地址：北京市朝阳区幸福路1号院。\n"
-    "乙方联系人：李芳，电子邮箱 lifang@example.com。\n"
+    "合作备忘录\n甲方联系人：张伟，联系电话 13800138000，"  # privacy-allow：e2e 固定夹具的通用假名
+    "身份证号 110101199001011234，通讯地址：北京市朝阳区幸福路1号院。\n"  # privacy-allow：虚构地址
+    "乙方联系人：李芳，电子邮箱 lifang@example.com。\n"  # privacy-allow：虚构联系人
 )
 
 
@@ -35,7 +35,7 @@ def golden_single(page) -> None:
     # Recognition runs after upload; the entity panel appears when done.
     page.wait_for_selector('[data-testid="playground-entity-panel"]', timeout=180_000)
     panel_text = page.locator('[data-testid="playground-entity-panel"]').inner_text()
-    assert "13800138000" in panel_text or "张伟" in panel_text, (
+    assert "13800138000" in panel_text or "张伟" in panel_text, (  # privacy-allow：夹具假名
         "entity panel does not show the expected PII hits:\n" + panel_text[:500]
     )
     print("  [ok] recognition produced entities")

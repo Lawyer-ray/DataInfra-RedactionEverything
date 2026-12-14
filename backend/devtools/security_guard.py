@@ -38,6 +38,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -103,6 +104,9 @@ USCC_PATTERN = re.compile(r"(?<![0-9A-Za-z])[159Y][1239][0-9A-HJ-NPQRTUWXY]{16}(
 USCC_CHARSET = "0123456789ABCDEFGHJKLMNPQRTUWXY"
 USCC_WEIGHTS = (1, 3, 9, 27, 19, 26, 16, 17, 20, 29, 25, 13, 8, 24, 10, 30, 28)
 
+#: 银行卡号：16-19 位，可带空格/连字符分组；**Luhn 校验通过才算真卡**
+BANK_CARD_PATTERN = re.compile(r"(?<!\d)(?:\d[ -]?){15,18}\d(?!\d)")
+
 #: 法院案号：（20XX）粤01民终NNN号
 COURT_CASE_NO_PATTERN = re.compile(
     r"[（(]\s*20\d{2}\s*[）)][\u4e00-\u9fa5]{1,4}?\d{0,5}[\u4e00-\u9fa5]{1,8}[\u4e00-\u9fa5\d]{0,6}号"
@@ -167,14 +171,24 @@ HOME_PATH_PATTERN = re.compile(r"(?:/Users/|[A-Za-z]:\\\\?Users\\\\)([A-Za-z0-9.
 
 # ---- 大模型语义层 ----
 
+
+def _env_int(name: str, default: int) -> int:
+    """环境变量覆盖上限：审一整条分支时 400 行 / 3 并发都不够用。"""
+    try:
+        return max(1, int(os.environ.get(name, default)))
+    except (TypeError, ValueError):
+        return default
+
+
 CJK_PATTERN = re.compile(r"[\u4e00-\u9fa5]")
 LLM_PRIVACY_CHUNK_LINES = 40
-LLM_PRIVACY_MAX_LINES = 400
 LLM_PRIVACY_MAX_CHARS = 24_000
 LLM_PRIVACY_LINE_CHARS = 300
 LLM_PRIVACY_MAX_TOKENS = 3000
 LLM_PRIVACY_TIMEOUT_S = 60
-LLM_PRIVACY_CONCURRENCY = 3
+LLM_PRIVACY_CONCURRENCY = _env_int("PRIVACY_LLM_CONCURRENCY", 3)
+LLM_PRIVACY_RETRY_ATTEMPTS = _env_int("PRIVACY_LLM_RETRY_ATTEMPTS", 4)
+LLM_PRIVACY_RETRY_BACKOFF_S = 4
 #: 模型自己在理由里说「应放行 / 虚构 / 示例」的条目不算命中
 LLM_REASON_PASS_PATTERN = re.compile(r"放行|虚构|示例")
 
@@ -296,6 +310,22 @@ def _valid_uscc_checksum(number: str) -> bool:
     return USCC_CHARSET[(31 - total % 31) % 31] == upper[17]
 
 
+def _valid_bank_card_checksum(digits: str) -> bool:
+    """Luhn（ISO/IEC 7812）：真卡号必然通过，随手编的基本过不了。"""
+    numbers = [int(c) for c in digits if c.isdigit()]
+    # 只认真实卡号长度：17/18 位是身份证与信用代码的地盘，混进来会互相误判
+    if len(numbers) not in (15, 16, 19):
+        return False
+    total = 0
+    for index, value in enumerate(reversed(numbers)):
+        if index % 2 == 1:
+            value *= 2
+            if value > 9:
+                value -= 9
+        total += value
+    return total % 10 == 0
+
+
 def _is_anonymized(name: str) -> bool:
     return bool(ANON_NAME_PATTERN.search(name)) or bool(PLACEHOLDER_PATTERN.search(name))
 
@@ -362,6 +392,14 @@ def _privacy_hit(content: str) -> str | None:
             continue  # 91310000XXXXXXXXXX 这种占位串有 1/31 概率校验位恰好合法
         if _valid_uscc_checksum(match.group(0)):
             return "检测到疑似统一社会信用代码（校验位合法），请脱敏或改成校验位不合法的假号"
+    for match in BANK_CARD_PATTERN.finditer(content):
+        digits = re.sub(r"\D", "", match.group(0))
+        if len(digits) not in (15, 16, 19):
+            continue  # 17/18 位归身份证与信用代码规则管，校验口径不同
+        if PLACEHOLDER_PATTERN.search(content):
+            break
+        if _valid_bank_card_checksum(digits):
+            return "检测到疑似真实银行卡号（Luhn 校验合法），请脱敏或改成校验位不合法的假号"
     if COURT_CASE_NO_PATTERN.search(content):
         return "检测到疑似法院案号，请脱敏（如（20XX）某01民初某某号）"
     for match in DOC_REF_PATTERN.finditer(content):
@@ -451,11 +489,9 @@ def _llm_settings() -> dict[str, str] | None:
     model = os.environ.get("PRIVACY_LLM_MODEL", "").strip()
     if not base_url or not model:
         return None
-    return {
-        "base_url": base_url,
-        "model": model,
-        "api_key": os.environ.get("PRIVACY_LLM_API_KEY", "").strip(),
-    }
+    # 多把 key 用逗号 / 空格分隔：网关每把 key 有并发上限，复审大改动用得上
+    keys = [key for key in re.split(r"[,\s]+", os.environ.get("PRIVACY_LLM_API_KEY", "")) if key]
+    return {"base_url": base_url, "model": model, "keys": keys or [""]}
 
 
 def _collect_llm_lines(files: list[str], mode: str, base: str | None, head: str) -> list[tuple[str, int, str]]:
@@ -511,15 +547,24 @@ def _call_llm(settings: dict[str, str], prompt: str) -> str:
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    if settings["api_key"]:
-        request.add_header("Authorization", f"Bearer {settings['api_key']}")
-    try:
-        with urllib.request.urlopen(request, timeout=LLM_PRIVACY_TIMEOUT_S) as response:  # noqa: S310
-            payload = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
-            raise RuntimeError(f"网关拒绝鉴权（HTTP {exc.code}）：PRIVACY_LLM_API_KEY 缺失或失效") from exc
-        raise RuntimeError(f"网关返回 HTTP {exc.code}") from exc
+    if settings["keys"][0]:
+        request.add_header("Authorization", f"Bearer {settings['keys'][0]}")
+    # 429 退避重试：网关给每把 key 定的并发额度很小（kimi 实测 1-3），一次 6 并发
+    # 就有近一半分片被限流；重试比降并发快得多，也不会让分片静默变成「未审」。
+    for attempt in range(LLM_PRIVACY_RETRY_ATTEMPTS):
+        try:
+            with urllib.request.urlopen(request, timeout=LLM_PRIVACY_TIMEOUT_S) as response:  # noqa: S310
+                payload = json.loads(response.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                raise RuntimeError(f"网关拒绝鉴权（HTTP {exc.code}）：PRIVACY_LLM_API_KEY 缺失或失效") from exc
+            if exc.code == 429 and attempt < LLM_PRIVACY_RETRY_ATTEMPTS - 1:
+                time.sleep(LLM_PRIVACY_RETRY_BACKOFF_S * (attempt + 1))
+                continue
+            if exc.code == 429:
+                raise RuntimeError("网关持续限流（HTTP 429）：降 PRIVACY_LLM_CONCURRENCY 后重跑") from exc
+            raise RuntimeError(f"网关返回 HTTP {exc.code}") from exc
     choices = payload.get("choices") or []
     if not choices:
         return ""
@@ -567,8 +612,9 @@ def check_llm_privacy(files: list[str], mode: str, base: str | None, head: str) 
     if not candidates:
         return [], ["llm-privacy: 没有需要复审的中文新增行"]
 
-    truncated = len(candidates) > LLM_PRIVACY_MAX_LINES
-    candidates = candidates[:LLM_PRIVACY_MAX_LINES]
+    max_lines = _env_int("PRIVACY_LLM_MAX_LINES", 400)
+    truncated = len(candidates) > max_lines
+    candidates = candidates[:max_lines]
     total_chars = 0
     for cut, (_, _, content) in enumerate(candidates):
         total_chars += len(content)
@@ -580,7 +626,7 @@ def check_llm_privacy(files: list[str], mode: str, base: str | None, head: str) 
     workers = max(1, min(len(chunks), LLM_PRIVACY_CONCURRENCY))
     notices = [f"llm-privacy: 复审 {len(candidates)} 行，{len(chunks)} 片 × {workers} 并发（模型 {settings['model']}）"]
     if truncated:
-        notices.append("llm-privacy: ⚠️ 超出单次上限，只审了前 400 行 / 24000 字符，其余未审")
+        notices.append(f"llm-privacy: ⚠️ 超出单次上限，只审了前 {max_lines} 行 / 24000 字符，其余未审")
     errors: list[str] = []
     with ThreadPoolExecutor(max_workers=workers) as pool:
         results = list(pool.map(lambda chunk: _review_chunk(settings, chunk), chunks))

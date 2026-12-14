@@ -81,3 +81,18 @@ def test_home_path_flags_personal_user_but_not_container_users() -> None:
 def test_allowlist_marker_releases_deliberate_fixtures() -> None:
     assert guard._has_allowlist_marker('PHONE = "13812345678"  # privacy-allow：客服号段')
     assert not guard._has_allowlist_marker('PHONE = "13812345678"')  # privacy-allow：测的就是「没有标记」
+
+
+def _with_valid_luhn_check(body: str) -> str:
+    """补齐 Luhn 校验位——测试里不存任何真实卡号。"""
+    for check in "0123456789":
+        candidate = body + check
+        if guard._valid_bank_card_checksum(candidate):
+            return candidate
+    raise AssertionError("Luhn 校验位补不齐")
+
+
+def test_bank_card_is_flagged_only_when_luhn_is_valid() -> None:
+    real_looking = _with_valid_luhn_check("622200000000000")
+    assert _hit(f'CARD = "{real_looking}"')
+    assert not _hit('CARD = "6222000000000000000"')  # 全零尾号，Luhn 不过
