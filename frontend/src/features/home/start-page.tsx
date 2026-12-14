@@ -105,7 +105,7 @@ const workflowSteps = [
     key: 'export',
     Icon: Download,
     markerClass: 'bg-foreground text-background',
-    dotClass: 'bg-background',
+    dotClass: 'bg-foreground',
   },
 ] as const;
 
@@ -130,8 +130,7 @@ function WorkflowDemoCard() {
           <Badge variant="outline">{t('start.workflow.badge.noMedia')}</Badge>
         </div>
       </div>
-      <div className="relative flex min-h-0 flex-1 items-stretch">
-        <div className="absolute bottom-10 left-8 top-10 hidden w-px bg-border lg:block" />
+      <div className="flex min-h-0 flex-1 items-stretch">
         <div className="grid min-h-0 flex-1 gap-4 lg:grid-rows-4">
           {workflowSteps.map(({ key, Icon, markerClass, dotClass }, index) => (
             <div

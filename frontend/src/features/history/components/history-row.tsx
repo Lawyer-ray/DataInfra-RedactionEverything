@@ -159,12 +159,39 @@ function getHistoryBatchCountLabel(
     .replace('{total}', String(safeTotal));
 }
 
+const PLAYGROUND_RESUMABLE_FILE_TYPES = new Set([
+  'word',
+  'doc',
+  'docx',
+  'txt',
+  'md',
+  'html',
+  'pdf',
+  'pdf_scanned',
+  'image',
+]);
+
 function buildHistoryReviewAction(
   row: FileListItem,
   navLabels: ReturnType<typeof buildJobPrimaryNavigationLabels>,
 ): PrimaryNavAction {
   const embed = row.job_embed;
-  if (!row.job_id || !embed || embed.status !== 'awaiting_review') return { kind: 'none' };
+  if (!row.job_id) {
+    const fileType = String(row.file_type ?? '').toLowerCase();
+    if (
+      row.file_id &&
+      row.upload_source !== 'batch' &&
+      (!fileType || PLAYGROUND_RESUMABLE_FILE_TYPES.has(fileType))
+    ) {
+      return {
+        kind: 'link',
+        label: navLabels.continueReview,
+        to: `/single?fileId=${encodeURIComponent(row.file_id)}`,
+      };
+    }
+    return { kind: 'none' };
+  }
+  if (!embed || embed.status !== 'awaiting_review') return { kind: 'none' };
   const rowStatus = String(row.item_status ?? '').toLowerCase();
   if (rowStatus !== 'awaiting_review' && rowStatus !== 'review_approved') {
     return { kind: 'none' };

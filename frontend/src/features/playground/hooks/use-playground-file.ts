@@ -8,6 +8,13 @@ import { t } from '@/i18n';
 import { localizeErrorMessage } from '@/utils/localizeError';
 import { ACCEPTED_UPLOAD_FILE_TYPES } from '@/utils/fileUploadAccept';
 import { safeJson, runVisionDetectionPages } from '../utils';
+import {
+  extractStoredBoundingBoxes,
+  extractStoredEntities,
+  hasStoredTextRecognition,
+  hasStoredVisionRecognition,
+  type StoredFileSnapshot,
+} from '../lib/resume-utils';
 import type {
   FileInfo,
   Entity,
@@ -56,6 +63,8 @@ export interface UsePlaygroundFileOptions {
   setBoundingBoxes: React.Dispatch<React.SetStateAction<BoundingBox[]>>;
   /** Return a user-facing reason when automatic recognition should not run yet */
   getRecognitionBlocker?: (file: PendingFile) => string | null;
+  /** Notify parent when a new upload replaces any resumed fileId */
+  onFileUploaded?: (fileId: string) => void;
 }
 
 export function usePlaygroundFile(options: UsePlaygroundFileOptions) {
@@ -179,6 +188,7 @@ export function usePlaygroundFile(options: UsePlaygroundFileOptions) {
         page_count: pageCount,
         pages: parsedPages,
       });
+      opts.onFileUploaded?.(uploadData.file_id);
       setContent(parsedContent);
       opts.setBoundingBoxes([]);
       opts.resetImageHistory();
@@ -324,6 +334,154 @@ export function usePlaygroundFile(options: UsePlaygroundFileOptions) {
     doRecognition();
   }, [pendingFile]);
 
+  // --- Resume existing file from History (/single?fileId=...) ---
+  const loadExistingFile = useCallback(
+    async (fileId: string): Promise<{ loaded: boolean; hasOutput: boolean }> => {
+      const normalizedId = fileId.trim();
+      if (!normalizedId) return { loaded: false, hasOutput: false };
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const { signal } = controller;
+
+      setIsLoading(true);
+      setStage('upload');
+      setUploadIssue(null);
+      setRecognitionIssue(null);
+      setLoadingMessage(t('playground.parsing'));
+
+      const opts = optionsRef.current;
+      try {
+        const infoRes = await authFetch(`/api/v1/files/${encodeURIComponent(normalizedId)}`, {
+          signal,
+        });
+        if (signal.aborted) return { loaded: false, hasOutput: false };
+        if (!infoRes.ok) {
+          throw new Error(await responseErrorMessage(infoRes, 'playground.parseFailed'));
+        }
+        const snapshot = await safeJson<StoredFileSnapshot>(infoRes);
+        if (signal.aborted) return { loaded: false, hasOutput: false };
+
+        let parsedFileType = snapshot.file_type || '';
+        let isScanned = Boolean(snapshot.is_scanned);
+        let pageCount = Math.max(1, Number(snapshot.page_count || 1));
+        let parsedContent = typeof snapshot.content === 'string' ? snapshot.content : '';
+        let parsedPages = Array.isArray(snapshot.pages) ? snapshot.pages : undefined;
+
+        const looksLikeImage = parsedFileType === 'image' || isScanned;
+        if ((!looksLikeImage && !parsedContent) || !parsedFileType) {
+          const parseRes = await authFetch(
+            `/api/v1/files/${encodeURIComponent(normalizedId)}/parse`,
+            { signal },
+          );
+          if (signal.aborted) return { loaded: false, hasOutput: false };
+          if (parseRes.ok) {
+            const parseData = await safeJson<ParseResponse>(parseRes);
+            if (signal.aborted) return { loaded: false, hasOutput: false };
+            isScanned = Boolean(parseData.is_scanned ?? isScanned);
+            pageCount = Math.max(1, Number(parseData.page_count || pageCount || 1));
+            parsedFileType = parseData.file_type || parsedFileType;
+            parsedContent = parseData.content || parsedContent;
+            if (Array.isArray(parseData.pages)) {
+              parsedPages = parseData.pages;
+            }
+          }
+        }
+
+        const resolvedFileId = snapshot.id || snapshot.file_id || normalizedId;
+        const filename =
+          snapshot.original_filename ||
+          snapshot.filename ||
+          snapshot.stored_filename ||
+          resolvedFileId;
+        const fileSize = Number(snapshot.file_size || 0);
+        const isImage = parsedFileType === 'image' || isScanned;
+
+        setFileInfo({
+          file_id: resolvedFileId,
+          filename,
+          file_size: fileSize,
+          file_type: parsedFileType || undefined,
+          is_scanned: isScanned,
+          page_count: pageCount,
+          pages: parsedPages,
+        });
+        setContent(parsedContent);
+
+        if (isImage) {
+          const storedBoxes = extractStoredBoundingBoxes(snapshot.bounding_boxes);
+          opts.setEntities([]);
+          opts.resetEntityHistory();
+          opts.setBoundingBoxes(storedBoxes);
+          opts.resetImageHistory();
+
+          if (hasStoredVisionRecognition(snapshot, storedBoxes)) {
+            setStage('preview');
+            setIsLoading(false);
+            setLoadingMessage('');
+            if (storedBoxes.length > 0) {
+              showToast(
+                t('playground.toast.detectedRegions').replace('{count}', String(storedBoxes.length)),
+                'success',
+              );
+            }
+          } else {
+            setPendingFile({
+              fileId: resolvedFileId,
+              fileType: parsedFileType,
+              isScanned,
+              pageCount,
+              content: parsedContent,
+            });
+          }
+        } else {
+          const storedEntities = extractStoredEntities(snapshot.entities);
+          opts.setBoundingBoxes([]);
+          opts.resetImageHistory();
+          opts.setEntities(storedEntities);
+          opts.resetEntityHistory();
+
+          if (hasStoredTextRecognition(snapshot, storedEntities) || !parsedContent) {
+            setStage('preview');
+            setIsLoading(false);
+            setLoadingMessage('');
+            if (storedEntities.length > 0) {
+              showToast(
+                t('playground.toast.detectedEntities').replace(
+                  '{count}',
+                  String(storedEntities.length),
+                ),
+                'success',
+              );
+            }
+          } else {
+            setPendingFile({
+              fileId: resolvedFileId,
+              fileType: parsedFileType,
+              isScanned,
+              pageCount,
+              content: parsedContent,
+            });
+          }
+        }
+
+        return { loaded: true, hasOutput: Boolean(snapshot.output_path) };
+      } catch (err) {
+        if (signal.aborted) return { loaded: false, hasOutput: false };
+        showToast(localizeErrorMessage(err, 'playground.processFailed'), 'error');
+        setIsLoading(false);
+        setLoadingMessage('');
+        return { loaded: false, hasOutput: false };
+      } finally {
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+        }
+      }
+    },
+    [],
+  );
+
   // --- Dropzone ---
   const dropzone = useDropzone({
     onDrop: handleFileDrop,
@@ -352,5 +510,6 @@ export function usePlaygroundFile(options: UsePlaygroundFileOptions) {
     setRecognitionIssue,
     isImageMode,
     dropzone,
+    loadExistingFile,
   };
 }
