@@ -308,6 +308,12 @@ function SidebarServiceStatus({
           ? t('health.someDegraded')
           : t('health.allOnline');
   const gpuText = getGpuText(health, t);
+  const gpuActive = Boolean(
+    health &&
+      (health.gpu_memory ||
+        (health.gpu_memory_all && health.gpu_memory_all.length > 0) ||
+        serviceOrder.some((key) => health.services[key]?.detail?.runtime_mode === 'gpu')),
+  );
   // Accelerator family reported by the backend (npu on Ascend, gpu on NVIDIA),
   // so the device rows/badges read NPU 0 / NPU 1 on the NPU box and GPU on the 5090.
   const accelLabel = (health?.accelerator ?? 'gpu').toUpperCase();
@@ -382,11 +388,14 @@ function SidebarServiceStatus({
           return (
             <div
               key={card.index}
-              className="mt-1 grid min-h-5 min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 overflow-hidden rounded-lg border border-sidebar-border/80 px-1.5 py-0.5"
+              className="mt-1 grid min-h-5 min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 overflow-hidden rounded-lg border border-sidebar-border/80 bg-sidebar/45 px-1.5 py-0.5"
             >
-              <span className="shrink-0 text-[11px] font-semibold">{`${accelLabel} ${card.index}`}</span>
+              <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--success-foreground)]" />
+                {`${accelLabel} ${card.index}`}
+              </span>
               <span
-                className="min-w-0 truncate text-right text-[11px] text-sidebar-foreground/70"
+                className="justify-self-end truncate rounded-full bg-[var(--success-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success-foreground)]"
                 title={cardText}
               >
                 {cardText}
@@ -395,9 +404,32 @@ function SidebarServiceStatus({
           );
         })
       ) : (
-        <div className="mt-1 grid min-h-5 min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 overflow-hidden rounded-lg border border-sidebar-border/80 px-1.5 py-0.5">
-          <span className="shrink-0 text-[11px] font-semibold">{accelLabel}</span>
-          <span className="min-w-0 truncate text-right text-[11px] text-sidebar-foreground/70" title={gpuText}>
+        <div
+          className={cn(
+            'mt-1 grid min-h-5 min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 overflow-hidden rounded-lg border px-1.5 py-0.5',
+            gpuActive
+              ? 'border-[var(--success-foreground)]/25 bg-sidebar/45'
+              : 'border-sidebar-border/80',
+          )}
+        >
+          <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold">
+            <span
+              className={cn(
+                'h-1.5 w-1.5 shrink-0 rounded-full',
+                gpuActive ? 'bg-[var(--success-foreground)]' : 'bg-sidebar-foreground/30',
+              )}
+            />
+            {accelLabel}
+          </span>
+          <span
+            className={cn(
+              'justify-self-end truncate text-right',
+              gpuActive
+                ? 'rounded-full bg-[var(--success-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success-foreground)]'
+                : 'text-[11px] text-sidebar-foreground/70',
+            )}
+            title={gpuText}
+          >
             {gpuText}
           </span>
         </div>
