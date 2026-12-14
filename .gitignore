@@ -135,3 +135,6 @@ AUDIT_2026-07-12_findings.json
 */.bak/
 *.bak-/
 deploy/offline/
+
+# make devctl 的 pidfile 目录（make up-bg / down）
+.run/
