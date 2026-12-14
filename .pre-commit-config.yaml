@@ -1,0 +1,35 @@
+# 提交前的两道敏感信息闸门（说明与配置方法见 docs/PRIVACY_GUARD.md）。
+#
+# 安装：pre-commit install          # 只装这一份钩子
+# 手动：pre-commit run --all-files  # 全量跑一遍（只查暂存/本次新增的行）
+#
+# 为什么只保留这两个钩子：本仓库的代码风格由 CI 里的 ruff / eslint 负责，
+# 再挂一遍格式化钩子只会制造「本机绿、pre-commit 红」的版本漂移。
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.5.0
+    hooks:
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ['--maxkb=2000']
+      - id: detect-private-key
+
+  - repo: local
+    hooks:
+      - id: forbid-sensitive-patterns
+        # 证件号 / 手机号 / 邮箱 / 信用代码 / 案号 / 文书字轨 / 机构名 / 门牌地址 /
+        # 凭证字面量 / 本机绝对路径。有校验位的号码只有「真号码」才拦得下来。
+        name: Forbid sensitive patterns (ID / phone / USCC / case no / company / address / token)
+        entry: python3 backend/devtools/security_guard.py --check sensitive --mode staged
+        language: system
+        types: [file]
+        pass_filenames: false
+
+      - id: llm-privacy-guard
+        # 语义层：正则看不见的孤立人名 / 无后缀机构名 / 门牌地址，交给大模型网关判定。
+        # 模型不可达时自动放行并提示（见脚本注释），不阻塞离线开发。
+        name: LLM privacy review (names / orgs / addresses beyond regex; skips when model unreachable)
+        entry: scripts/llm_privacy_hook.sh
+        language: script
+        pass_filenames: false
+        verbose: true

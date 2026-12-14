@@ -73,3 +73,10 @@ lint: ## 前端 eslint + 后端 ruff（存在时）
 
 build: ## 构建前端产物
 	@$(DEVCTL) build
+
+privacy: ## 敏感信息存量审计（只报警不出错；STRICT=1 才失败）
+	@python3 backend/devtools/security_guard.py --check sensitive --mode all \
+		$(if $(STRICT),--strict,)
+
+privacy-llm: ## 大模型语义复审当前暂存区（需在 .env 配 PRIVACY_LLM_*）
+	@bash scripts/llm_privacy_hook.sh

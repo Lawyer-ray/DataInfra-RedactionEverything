@@ -88,7 +88,7 @@ make logs SERVICE=backend   # 对应 logs/backend.log
 ```bash
 make frontend     # 只起 Vite（3000）
 make backend      # 只起 uvicorn（8000，PYTHONPATH=backend，--reload）
-make proto        # python3 -m http.server 8898 --directory frontend/prototype
+make proto        # python3 -m http.server 8898 --directory frontend/prototype（改版原型目录不入库，只在本机）
 make proto-shots  # Chrome headless 逐页截图到 frontend/prototype/_shots/
 ```
 

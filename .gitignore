@@ -49,6 +49,9 @@ desktop.ini
 *.swp
 *.swo
 
+# 界面高保真原型（含 mock 业务样例与截图，评审用；只在本机存在，不入库）
+frontend/prototype/
+
 # 本地模型文件（用户自行下载）
 *.gguf
 *.bin

@@ -1,8 +1,10 @@
 # 界面改版说明（UI Redesign）
 
 > 本文是这次界面重画的**决策记录**与**迁移路线**。
-> 视觉与组件的硬规范在 [`frontend/prototype/DESIGN.md`](../frontend/prototype/DESIGN.md)，
-> 可点击的原型在 [`frontend/prototype/`](../frontend/prototype/)。
+> 视觉与组件的硬规范在 `frontend/prototype/DESIGN.md`，可点击的原型在 `frontend/prototype/`。
+> **该目录已被 gitignore（`.gitignore` 里的 `frontend/prototype/`），只在本机存在**：
+> 原型里塞满了「像真卷宗」的样例数据与截图，入库等于把 mock 当成品分发。
+> 新机器上执行 `make proto` 不能凭空变出原型——需要时从原开发机拷过来，或按本文重建。
 >
 > 迁移真实前端时，以原型为准；本文只解释「为什么这样改」和「按什么顺序落到 `frontend/src`」。
 
