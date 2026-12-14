@@ -6,9 +6,11 @@ import { BRAND, brandName, brandTagline } from '@/config/brand';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useT } from '@/i18n';
+import { readLastUsername, readRememberPreference, saveRememberPreference } from '@/lib/auth-token';
 import { resolveAuthMode, resolveAuthNext, type AuthMode } from './auth-routing';
 import { useAuth } from './auth-context';
 
@@ -18,8 +20,9 @@ export function AuthPage() {
   const navigate = useNavigate();
   const { status, login, setup, register } = useAuth();
   const [mode, setMode] = useState<AuthMode>(() => resolveAuthMode(location.search));
-  const [username, setUsername] = useState('');
+  const [username, setUsername] = useState(() => readLastUsername());
   const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(() => readRememberPreference());
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,11 +78,11 @@ export function AuthPage() {
     setSubmitting(true);
     try {
       if (needsSetup) {
-        await setup(username, password);
+        await setup(username, password, remember);
       } else if (isRegister) {
-        await register(username, password);
+        await register(username, password, remember);
       } else {
-        await login(username, password);
+        await login(username, password, remember);
       }
       navigate(isRegister ? '/' : next, { replace: true });
     } catch (err) {
@@ -176,6 +179,25 @@ export function AuthPage() {
                 />
               </div>
             )}
+
+            <label className="flex cursor-pointer items-start gap-2 text-sm leading-6">
+              <Checkbox
+                className="mt-1"
+                checked={remember}
+                onCheckedChange={(checked) => {
+                  const nextValue = checked === true;
+                  setRemember(nextValue);
+                  saveRememberPreference(nextValue);
+                }}
+                data-testid="auth-remember"
+              />
+              <span className="min-w-0">
+                <span className="font-medium text-foreground">{t('auth.remember')}</span>
+                <span className="ml-2 text-xs text-muted-foreground">
+                  {t('auth.remember.hint')}
+                </span>
+              </span>
+            </label>
 
             <Button className="w-full" type="submit" disabled={submitting}>
               {submitting

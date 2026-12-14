@@ -14,6 +14,11 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { authFetch } from '@/services/api-client';
+import {
+  clearStoredToken,
+  readRememberPreference,
+  saveStoredToken,
+} from '@/lib/auth-token';
 import { localizeErrorMessage } from '@/utils/localizeError';
 
 interface Props {
@@ -51,10 +56,15 @@ export function ChangePasswordDialog({ open, onClose }: Props) {
     setSaving(true);
     setError(null);
     try {
+      const remember = readRememberPreference();
       const res = await authFetch('/api/v1/auth/change-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }),
+        body: JSON.stringify({
+          old_password: oldPassword,
+          new_password: newPassword,
+          remember,
+        }),
       });
       if (!res.ok) {
         let detail = `HTTP ${res.status}`;
@@ -67,6 +77,13 @@ export function ChangePasswordDialog({ open, onClose }: Props) {
         throw new Error(detail);
       }
       // Backend rotates the session cookie in the response - no re-login needed.
+      // 「记住我」下本地 token 副本也要换成新 token：旧 token 已被 auth_version 递增作废。
+      const body = (await res.json()) as { access_token?: string; expires_in?: number } | null;
+      if (remember && body?.access_token && body.expires_in) {
+        saveStoredToken(body.access_token, body.expires_in);
+      } else {
+        clearStoredToken();
+      }
       setDone(true);
     } catch (err) {
       setError(localizeErrorMessage(err, 'auth.changePassword.failed'));

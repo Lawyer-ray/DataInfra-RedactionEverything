@@ -149,6 +149,8 @@ class MessageResponse(BaseModel):
 class PasswordRequest(BaseModel):
     username: str | None = None
     password: str
+    # "记住我"：签发长有效期 token（settings.AUTH_REMEMBER_DAYS），否则用默认 TTL。
+    remember: bool = False
 
 
 class UserCreateRequest(BaseModel):
@@ -208,6 +210,7 @@ class ConcurrencySettingsResponse(BaseModel):
 class ChangePasswordRequest(BaseModel):
     old_password: str
     new_password: str
+    remember: bool = False
 
 
 class TokenResponse(BaseModel):

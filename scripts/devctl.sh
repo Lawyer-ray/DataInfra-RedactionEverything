@@ -133,6 +133,27 @@ devctl_running() {
   [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE" 2>/dev/null || echo 0)" 2>/dev/null
 }
 
+# 打印后端 /health/services 里每个服务的状态，用来解释「为什么还没就绪」：
+# 例如视觉服务仍离线时，用户能直接看到是哪个服务、处于什么状态。
+print_health_summary() {
+  local json
+  json="$(curl -fsS -m 5 "http://127.0.0.1:8000/health/services" 2>/dev/null)" || return 0
+  [ -n "$json" ] || return 0
+  printf '%s' "$json" | node -e '
+let raw = "";
+process.stdin.on("data", (chunk) => (raw += chunk)).on("end", () => {
+  try {
+    const data = JSON.parse(raw);
+    for (const [key, value] of Object.entries(data.services || {})) {
+      const state = value?.detail?.model_state ? ` (${value.detail.model_state})` : "";
+      console.log(`  ${key}: ${value?.status ?? "unknown"}${state}`);
+    }
+  } catch {
+    // 后端还没起来/响应不是 JSON：忽略
+  }
+});' 2>/dev/null || true
+}
+
 open_browser() {
   if [ "$TRACY_OPEN" = "0" ]; then
     info "TRACY_OPEN=0，跳过打开浏览器：$TRACY_URL"
@@ -172,7 +193,9 @@ wait_stack() {
     fi
     if [ $((now - start)) -ge "$TRACY_TIMEOUT" ]; then
       printf '\n'
-      info "等待 ${TRACY_TIMEOUT}s 仍未就绪，当前端口："
+      info "等待 ${TRACY_TIMEOUT}s 仍未就绪，服务状态："
+      print_health_summary
+      info "当前端口："
       cmd_status
       info "看日志：make logs（或 SERVICE=ocr-server / has-llama-server / mac-visual）"
       info "如需更长等待：TRACY_TIMEOUT=1800 make tracy"
@@ -203,7 +226,23 @@ cmd_tracy() {
   fi
 
   if devctl_running; then
-    info "全栈已在运行（pid $(cat "$PID_FILE")），直接打开页面。"
+    # 进程在跑不等于服务就绪（后端可能刚重启、模型还在加载），
+    # 仍按同一套探针等待，避免「明明服务离线却直接开门」。
+    if backend_all_online && port_open 3000; then
+      info "全栈已在运行（pid $(cat "$PID_FILE")），服务全部在线。"
+      print_endpoints
+      open_browser
+      return 0
+    fi
+    info "全栈进程在运行（pid $(cat "$PID_FILE")），但服务尚未全部在线，继续等待："
+    print_health_summary
+    printf '等待服务就绪（冷启动要加载模型，最长 %ss）' "$TRACY_TIMEOUT"
+    if ! wait_stack; then
+      info "若长时间离线：make restart 重启整栈，或 make logs SERVICE=mac-visual 看单个服务日志。"
+      return 1
+    fi
+    printf '\n'
+    info "就绪。"
     print_endpoints
     open_browser
     return 0

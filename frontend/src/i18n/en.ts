@@ -1299,6 +1299,9 @@ const enOverrides: Record<string, string> = {
   'auth.login.description': 'Enter the access password to open this workspace.',
   'auth.login.submit': 'Sign in',
   'auth.login.hint': 'Authentication is enabled for this deployment.',
+  'auth.remember': 'Keep me signed in',
+  'auth.remember.hint':
+    'Stay signed in after closing the browser until the session expires (your password is never stored).',
   'auth.setup.title': 'Create access password',
   'auth.setup.description':
     'This deployment is protected. Set the first admin password to continue.',

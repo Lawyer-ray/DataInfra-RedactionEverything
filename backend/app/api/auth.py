@@ -68,8 +68,29 @@ def _login_attempt_key(request: Request, username: str | None = None) -> str:
     return f"{base}:{user_agent_hash}"
 
 
-def _build_token_response(token: str) -> JSONResponse:
-    expires_seconds = settings.JWT_EXPIRE_MINUTES * 60
+def _token_ttl_seconds(remember: bool) -> int:
+    """勾选「记住我」时用 AUTH_REMEMBER_DAYS，否则沿用 JWT_EXPIRE_MINUTES。"""
+    if remember:
+        return max(1, settings.AUTH_REMEMBER_DAYS) * 86400
+    return max(1, settings.JWT_EXPIRE_MINUTES) * 60
+
+
+def _issue_token(subject: str, *, remember: bool = False) -> JSONResponse:
+    """签发 token（长/短 TTL 由 remember 决定）并写入 httpOnly cookie。"""
+    ttl_seconds = _token_ttl_seconds(remember)
+    token = create_token(subject, expires_minutes=max(1, ttl_seconds // 60))
+    return _build_token_response(token, expires_seconds=ttl_seconds, persistent=remember)
+
+
+def _build_token_response(
+    token: str,
+    *,
+    expires_seconds: int | None = None,
+    persistent: bool = True,
+) -> JSONResponse:
+    """``persistent=False`` 时写会话 cookie（关浏览器即失效），用于未勾选「记住我」。"""
+    if expires_seconds is None:
+        expires_seconds = max(1, settings.JWT_EXPIRE_MINUTES) * 60
     response = JSONResponse(
         content={
             "access_token": token,
@@ -83,7 +104,7 @@ def _build_token_response(token: str) -> JSONResponse:
         httponly=True,
         samesite="strict",
         secure=settings.COOKIE_SECURE and not settings.DEBUG,
-        max_age=expires_seconds,
+        max_age=expires_seconds if persistent else None,
         path="/",
     )
     return response
@@ -115,8 +136,7 @@ async def setup_password(req: PasswordRequest):
         raise HTTPException(status_code=400, detail="; ".join(errors))
     subject = normalize_username(req.username, default="local_user")
     set_password(req.password, username=subject)
-    token = create_token(subject)
-    return _build_token_response(token)
+    return _issue_token(subject, remember=req.remember)
 
 
 def _is_local_super_admin_break_glass(username: str | None) -> bool:
@@ -169,8 +189,7 @@ def _ldap_login(req: PasswordRequest, client_key: str) -> JSONResponse:
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     clear_login_attempts(client_key)
-    token = create_token(subject)
-    return _build_token_response(token)
+    return _issue_token(subject, remember=req.remember)
 
 
 @router.post("/auth/login", response_model=TokenResponse, dependencies=[Depends(_check_auth_rate_limit)])
@@ -188,8 +207,7 @@ async def login(req: PasswordRequest, request: Request):
             raise HTTPException(status_code=429, detail="Login is temporarily locked after repeated failures.")
         raise HTTPException(status_code=401, detail="Incorrect password.")
     clear_login_attempts(client_key)
-    token = create_token(subject)
-    return _build_token_response(token)
+    return _issue_token(subject, remember=req.remember)
 
 
 @router.post("/auth/register", response_model=TokenResponse, dependencies=[Depends(_check_auth_rate_limit)])
@@ -200,8 +218,7 @@ async def register(req: PasswordRequest):
     if errors:
         raise HTTPException(status_code=400, detail="; ".join(errors))
     subject = create_user(req.username, req.password, role="user")
-    token = create_token(subject)
-    return _build_token_response(token)
+    return _issue_token(subject, remember=req.remember)
 
 
 @router.post(
@@ -217,8 +234,7 @@ async def change_password(req: ChangePasswordRequest, subject: str = Depends(req
     if errors:
         raise HTTPException(status_code=400, detail="; ".join(errors))
     set_password(req.new_password, username=subject, invalidate_existing_tokens=True)
-    token = create_token(subject)
-    return _build_token_response(token)
+    return _issue_token(subject, remember=req.remember)
 
 
 @router.post("/auth/users", response_model=dict)

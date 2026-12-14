@@ -1,6 +1,7 @@
 // Copyright 2026 DataInfra-RedactionEverything Contributors
 
 import axios, { AxiosHeaders, type AxiosRequestConfig } from 'axios';
+import { readStoredToken } from '@/lib/auth-token';
 
 // ─── Timeout constants ───────────────────────────────────────
 export const API_TIMEOUT = 60_000;
@@ -112,7 +113,23 @@ function mergeCsrfHeader(headers: HeadersInit | undefined, method?: string): Hea
   return merged;
 }
 
+function attachStoredBearer(config: AxiosRequestConfig): AxiosRequestConfig {
+  const token = readStoredToken();
+  if (!token) return config;
+
+  if (config.headers && typeof config.headers.set === 'function') {
+    const headers = config.headers as AxiosHeaders;
+    if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
+    return config;
+  }
+  const headers = AxiosHeaders.from(config.headers as unknown as Record<string, string>);
+  if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
+  config.headers = headers;
+  return config;
+}
+
 apiClient.interceptors.request.use((config) => {
+  attachStoredBearer(config);
   if (!shouldAttachCsrf(config.method)) return config;
 
   const token = getCsrfToken();
@@ -179,10 +196,16 @@ export function del<T = void>(url: string, config?: AxiosRequestConfig): Promise
 
 // ─── Authenticated fetch helpers ─────────────────────────────
 
+function withStoredBearer(headers: Headers): Headers {
+  const token = readStoredToken();
+  if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
+  return headers;
+}
+
 /** Drop-in replacement for `fetch()` that sends cookies automatically. */
 export function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const normalizedInput = normalizeApiInput(input);
-  const headers = mergeCsrfHeader(init?.headers, init?.method);
+  const headers = withStoredBearer(mergeCsrfHeader(init?.headers, init?.method));
   const url = getRequestUrl(normalizedInput);
   return fetch(normalizedInput, {
     ...init,
@@ -196,7 +219,10 @@ export function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise
 
 export async function downloadFile(url: string, filename: string): Promise<void> {
   const normalizedUrl = rewriteLegacyApiPath(url);
-  const res = await fetch(normalizedUrl, { credentials: 'include' });
+  const res = await fetch(normalizedUrl, {
+    credentials: 'include',
+    headers: withStoredBearer(new Headers()),
+  });
   if (!res.ok) {
     const isAuthError = res.status === HTTP_STATUS_UNAUTHORIZED;
     if (isAuthError) emitUnauthorized(normalizedUrl);
@@ -227,6 +253,7 @@ export async function fetchBlob(url: string, init?: RequestInit): Promise<Blob> 
   const res = await fetch(normalizedUrl, {
     ...init,
     credentials: 'include',
+    headers: withStoredBearer(new Headers(init?.headers)),
   });
   if (!res.ok) {
     const isAuthError = res.status === HTTP_STATUS_UNAUTHORIZED;

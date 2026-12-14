@@ -12,6 +12,13 @@ import {
 } from 'react';
 import { AUTH_UNAUTHORIZED_EVENT, authFetch } from '@/services/api-client';
 import { STORAGE_KEYS } from '@/constants/storage-keys';
+import {
+  clearStoredToken,
+  readStoredToken,
+  saveLastUsername,
+  saveRememberPreference,
+  saveStoredToken,
+} from '@/lib/auth-token';
 import { localizeErrorMessage } from '@/utils/localizeError';
 
 export interface AuthStatus {
@@ -30,9 +37,9 @@ interface AuthContextValue {
   loading: boolean;
   error: string | null;
   refresh: () => Promise<AuthStatus | null>;
-  login: (username: string, password: string) => Promise<void>;
-  setup: (username: string, password: string) => Promise<void>;
-  register: (username: string, password: string) => Promise<void>;
+  login: (username: string, password: string, remember?: boolean) => Promise<void>;
+  setup: (username: string, password: string, remember?: boolean) => Promise<void>;
+  register: (username: string, password: string, remember?: boolean) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -99,7 +106,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     request = (async (): Promise<AuthStatus | null> => {
       try {
         const res = await authFetch('/api/v1/auth/status');
-        const next = await ensureOk<AuthStatus>(res);
+        let next = await ensureOk<AuthStatus>(res);
+        // 本地 token 过期/已在服务端失效时，它会遮蔽仍然有效的 cookie；
+        // 丢掉它再用 cookie 重试一次，避免「明明登录着却被踢回登录页」。
+        if (!next.authenticated && next.auth_enabled && readStoredToken()) {
+          clearStoredToken();
+          next = await ensureOk<AuthStatus>(await authFetch('/api/v1/auth/status'));
+        }
         statusRef.current = next;
         setStatus(next);
         setError(null);
@@ -135,6 +148,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [runRefresh]);
 
   const markUnauthenticated = useCallback((clearError = true) => {
+    clearStoredToken();
     if (clearError) {
       setError(null);
     }
@@ -164,46 +178,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [runRefresh]);
 
+  const persistSession = useCallback(
+    async (data: TokenResponse, username: string, remember: boolean) => {
+      // cookie 是主通道；「记住我」时再存一份到 localStorage，用 Bearer 兜底。
+      if (remember) {
+        saveStoredToken(data.access_token, data.expires_in);
+      } else {
+        clearStoredToken();
+      }
+      saveRememberPreference(remember);
+      saveLastUsername(username);
+      setError(null);
+      await confirmAuthenticated();
+    },
+    [confirmAuthenticated],
+  );
+
   const login = useCallback(
-    async (username: string, password: string) => {
+    async (username: string, password: string, remember = true) => {
       const res = await authFetch('/api/v1/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, remember }),
       });
-      await ensureOk<TokenResponse>(res);
-      setError(null);
-      await confirmAuthenticated();
+      const data = await ensureOk<TokenResponse>(res);
+      await persistSession(data, username, remember);
     },
-    [confirmAuthenticated],
+    [persistSession],
   );
 
   const setup = useCallback(
-    async (username: string, password: string) => {
+    async (username: string, password: string, remember = true) => {
       const res = await authFetch('/api/v1/auth/setup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, remember }),
       });
-      await ensureOk<TokenResponse>(res);
-      setError(null);
-      await confirmAuthenticated();
+      const data = await ensureOk<TokenResponse>(res);
+      await persistSession(data, username, remember);
     },
-    [confirmAuthenticated],
+    [persistSession],
   );
 
   const register = useCallback(
-    async (username: string, password: string) => {
+    async (username: string, password: string, remember = true) => {
       const res = await authFetch('/api/v1/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, remember }),
       });
-      await ensureOk<TokenResponse>(res);
-      setError(null);
-      await confirmAuthenticated();
+      const data = await ensureOk<TokenResponse>(res);
+      await persistSession(data, username, remember);
     },
-    [confirmAuthenticated],
+    [persistSession],
   );
 
   const logout = useCallback(async () => {
@@ -216,6 +243,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       setError(localizeErrorMessage(err, 'auth.error.logoutFailed'));
     } finally {
+      clearStoredToken();
       markUnauthenticated(shouldRefresh);
       if (shouldRefresh) {
         void runRefresh(true);
