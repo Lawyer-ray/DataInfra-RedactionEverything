@@ -1,6 +1,7 @@
 // Copyright 2026 DataInfra-RedactionEverything Contributors
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { showToast } from '@/components/Toast';
 import { t } from '@/i18n';
 import { useServiceHealth, type ServicesHealth } from '@/hooks/use-service-health';
@@ -31,6 +32,9 @@ function serviceLabel(health: ServicesHealth, key: ServiceKey) {
 }
 
 export function usePlayground() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const resumeFileId = searchParams.get('fileId')?.trim() || '';
+  const resumedFileIdRef = useRef<string | null>(null);
   const recognition = usePlaygroundRecognition();
   const { health, checking: healthChecking } = useServiceHealth();
 
@@ -84,6 +88,18 @@ export function usePlayground() {
     [health, healthChecking, latestSelectedTypesRef],
   );
 
+  const clearResumeQueryParam = useCallback(() => {
+    setSearchParams(
+      (prev) => {
+        if (!prev.has('fileId')) return prev;
+        const next = new URLSearchParams(prev);
+        next.delete('fileId');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
+
   const fileCtx = usePlaygroundFile({
     latestOcrHasTypesRef,
     latestVisualFeatureTypesRef,
@@ -93,6 +109,10 @@ export function usePlayground() {
     setEntities: entityCtx.setEntities,
     setBoundingBoxes: (val) => imageCtx.setBoundingBoxes(val),
     getRecognitionBlocker,
+    onFileUploaded: () => {
+      resumedFileIdRef.current = null;
+      clearResumeQueryParam();
+    },
   });
 
   const imageCtx = usePlaygroundImage({
@@ -144,6 +164,61 @@ export function usePlayground() {
   const canApplyAsyncResult = useCallback((fileId: string, epoch: number) => {
     return latestFileIdRef.current === fileId && asyncResultEpochRef.current === epoch;
   }, []);
+
+  const { loadExistingFile } = fileCtx;
+  const { setCurrentPage } = imageCtx;
+
+  // Resume a previously uploaded playground file when navigated via /single?fileId=...
+  useEffect(() => {
+    if (!resumeFileId) {
+      resumedFileIdRef.current = null;
+      return;
+    }
+    if (resumedFileIdRef.current === resumeFileId) return;
+    resumedFileIdRef.current = resumeFileId;
+
+    let cancelled = false;
+    let settled = false;
+    setCurrentPage(1);
+    setEntityMap({});
+    setRedactedCount(0);
+    setRedactionVersion(0);
+    setRedactionReport(null);
+    setReportOpen(false);
+    setVersionHistory([]);
+    setVersionHistoryOpen(false);
+
+    loadExistingFile(resumeFileId).then(({ loaded, hasOutput }) => {
+      settled = true;
+      if (cancelled || !loaded) return;
+      if (!hasOutput) return;
+
+      authFetch(`/api/v1/redaction/${encodeURIComponent(resumeFileId)}/versions`)
+        .then((res) => (res.ok ? safeJson<{ versions?: VersionHistoryEntry[] }>(res) : null))
+        .then((data) => {
+          if (!cancelled && data && resumedFileIdRef.current === resumeFileId) {
+            setVersionHistory(data.versions || []);
+          }
+        })
+        .catch(() => {});
+
+      authFetch(`/api/v1/redaction/${encodeURIComponent(resumeFileId)}/report`)
+        .then((res) => (res.ok ? safeJson<Record<string, unknown>>(res) : null))
+        .then((data) => {
+          if (!cancelled && data && resumedFileIdRef.current === resumeFileId) {
+            setRedactionReport(data);
+          }
+        })
+        .catch(() => {});
+    });
+
+    return () => {
+      cancelled = true;
+      if (!settled && resumedFileIdRef.current === resumeFileId) {
+        resumedFileIdRef.current = null;
+      }
+    };
+  }, [loadExistingFile, resumeFileId, setCurrentPage]);
 
   // Destructured so handleRerunNer can depend on the exact fields it uses
   // instead of the whole (per-render) ctx objects.
@@ -362,6 +437,8 @@ export function usePlayground() {
   const performReset = useCallback(() => {
     asyncResultEpochRef.current += 1;
     latestFileIdRef.current = null;
+    resumedFileIdRef.current = null;
+    clearResumeQueryParam();
     redactionAbortRef.current?.abort();
     redactionAbortRef.current = null;
     redactionInFlightRef.current = false;
@@ -380,7 +457,7 @@ export function usePlayground() {
     imageCtx.imageHistory.reset();
     setVersionHistory([]);
     setVersionHistoryOpen(false);
-  }, [entityCtx, fileCtx, imageCtx]);
+  }, [clearResumeQueryParam, entityCtx, fileCtx, imageCtx]);
 
   const handleReset = useCallback(() => {
     if (hasResetRisk) {
