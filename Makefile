@@ -5,7 +5,7 @@ SHELL := /bin/bash
 
 DEVCTL := bash scripts/devctl.sh
 
-.PHONY: help up dev up-bg down restart status logs install env doctor \
+.PHONY: help tracy up dev up-bg down restart status logs install env doctor \
         frontend backend proto proto-shots test lint build
 
 ##@ 帮助
@@ -17,6 +17,9 @@ help: ## 列出全部目标
 	@printf "文档：docs/LOCAL_DEV.md\n\n"
 
 ##@ 启动与停止
+tracy: ## 一条命令：补依赖 → 后台起全栈 → 等就绪 → 开浏览器
+	@$(DEVCTL) tracy
+
 up: ## 前台启动全栈（Ctrl+C 停止；macOS 自动走 dev-mac.mjs）
 	@$(DEVCTL) up
 

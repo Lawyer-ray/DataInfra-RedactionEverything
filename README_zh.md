@@ -90,6 +90,7 @@ RedactionEverything 被设计为一个完整的脱敏工作台，而不是纯文
 
 | 命令 | 作用 |
 |---|---|
+| `make tracy` | **一条命令全搞定**：补依赖 → 后台起全栈 → 等模型与前端就绪 → 开浏览器（幂等，可反复跑） |
 | `make install` / `make env` | 一次性装好三个 venv 与前端依赖（幂等）；缺 `.env` 时从 `.env.mac.example` 复制 |
 | `make up` / `make up-bg` | 前台（Ctrl+C 停止）/ 后台启动全栈，后台日志 `logs/dev-stack.log` |
 | `make status` / `make down` | 查看 3000/8000/8080/8082/8090 端口占用 / 停止全部本地服务 |

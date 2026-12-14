@@ -29,6 +29,31 @@ make doctor    # 体检：版本 / venv / .env 是否存在 / 端口 / 磁盘
 
 ## 启动与停止
 
+### 只记一条：`make tracy`
+
+```bash
+make tracy
+```
+
+依次做四件事，全程幂等，可以反复跑：
+
+1. `.env` 缺失时从 `.env.mac.example` 复制，三个 venv / `frontend/node_modules` 缺失时走 `make install` 的判据补齐（已就绪的跳过）；
+2. 端口全空闲时用 `up-bg` 同款方式后台启动全栈；
+3. 轮询等待：后端 `/health/services` 的 `all_online` 为真 **且** 3000 端口可连（即模型侧与前端都好了）才继续，每 3 秒打点；`dev.mjs` 中途退出会立刻停等并打印 `logs/dev-stack.log` 尾巴；
+4. 打开 `http://localhost:3000`。
+
+已在运行时不会重复起服务，直接打开页面。三个旋钮：
+
+| 变量 | 默认 | 作用 |
+|---|---|---|
+| `TRACY_URL` | `http://localhost:3000` | 打开的地址 |
+| `TRACY_TIMEOUT` | `900` | 等待就绪的上限秒数，冷启动慢就调大 |
+| `TRACY_OPEN` | `1` | 设 `0` 则只启动不开浏览器（适合脚本/CI） |
+
+端口被占用却找不到 `.run/dev.pid` 时**不会硬起**，而是打印 `make status` 并提示先 `make down`——避免在别人的进程上叠一层。
+
+### 分步控制
+
 ```bash
 make up        # 前台启动全栈；Ctrl+C 停止（各服务日志同时写 logs/
 make up-bg     # 后台启动，输出 logs/dev-stack.log，PID 写 .run/dev.pid

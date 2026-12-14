@@ -12,6 +12,10 @@ LOG_DIR="$ROOT_DIR/logs"
 STACK_LOG="$LOG_DIR/dev-stack.log"
 DEV_PORTS="3000 8000 8080 8082 8090"
 PROTO_PORT="${PROTO_PORT:-8898}"
+# make tracy 的三个旋钮：目标地址、等待就绪的上限秒数、是否自动开浏览器。
+TRACY_URL="${TRACY_URL:-http://localhost:3000}"
+TRACY_TIMEOUT="${TRACY_TIMEOUT:-900}"
+TRACY_OPEN="${TRACY_OPEN:-1}"
 
 info() { printf '%s\n' "$1"; }
 die() { printf '错误: %s\n' "$1" >&2; exit 1; }
@@ -114,6 +118,117 @@ cmd_logs() {
 cmd_restart() {
   cmd_down
   cmd_up_bg
+}
+
+## make tracy 用到的三个探针与一个等待循环 -------------------------------
+
+# 后端 /health/services 只有在 8080/8082/8090 全部上线后才 all_online=true，
+# 所以它同时代表了「模型侧就绪」和「后端就绪」，比单探端口更严格。
+backend_all_online() {
+  curl -fsS -m 3 "http://127.0.0.1:8000/health/services" 2>/dev/null \
+    | grep -Eq '"all_online"[[:space:]]*:[[:space:]]*true'
+}
+
+devctl_running() {
+  [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE" 2>/dev/null || echo 0)" 2>/dev/null
+}
+
+open_browser() {
+  if [ "$TRACY_OPEN" = "0" ]; then
+    info "TRACY_OPEN=0，跳过打开浏览器：$TRACY_URL"
+    return 0
+  fi
+  case "$(uname -s)" in
+    Darwin) open "$TRACY_URL" >/dev/null 2>&1 || info "自动打开失败，请手动访问 $TRACY_URL" ;;
+    *) (xdg-open "$TRACY_URL" >/dev/null 2>&1 &) || info "自动打开失败，请手动访问 $TRACY_URL" ;;
+  esac
+  info "已在浏览器打开 $TRACY_URL"
+}
+
+print_endpoints() {
+  info "  前端 $TRACY_URL"
+  info "  后端 http://127.0.0.1:8000"
+  info "  日志 make logs（单服务：make logs SERVICE=backend）"
+  info "  端口 make status    停止 make down"
+}
+
+# 冷启动要加载 GGUF / OCR / 视觉模型，动辄几分钟；这里逐 3s 打点等待，
+# 一旦发现 dev.mjs 自己退出了就立刻停等并打印日志尾巴，而不是空等到超时。
+wait_stack() {
+  local start now pid
+  start="$(date +%s)"
+  while :; do
+    if backend_all_online && port_open 3000; then
+      return 0
+    fi
+    now="$(date +%s)"
+    pid="$(cat "$PID_FILE" 2>/dev/null || echo 0)"
+    if [ -f "$PID_FILE" ] && ! kill -0 "$pid" 2>/dev/null; then
+      printf '\n'
+      info "启动进程已退出（pid $pid），logs/dev-stack.log 末尾："
+      tail -n 30 "$STACK_LOG" 2>/dev/null | sed 's/^/  /'
+      info "常见原因：端口被占（先 make down）、模型权重路径不对（make doctor）。"
+      return 1
+    fi
+    if [ $((now - start)) -ge "$TRACY_TIMEOUT" ]; then
+      printf '\n'
+      info "等待 ${TRACY_TIMEOUT}s 仍未就绪，当前端口："
+      cmd_status
+      info "看日志：make logs（或 SERVICE=ocr-server / has-llama-server / mac-visual）"
+      info "如需更长等待：TRACY_TIMEOUT=1800 make tracy"
+      return 1
+    fi
+    printf '.'
+    sleep 3
+  done
+}
+
+# 一条命令：补依赖 → 后台起全栈 → 等模型与前端都就绪 → 开浏览器。
+# 幂等：已在跑就直接开门；依赖缺失才装（复用 install 的判据，不重复装）。
+cmd_tracy() {
+  check_unix
+  have node || die "未找到 node，请先安装 Node.js 24（见 docs/LOCAL_DEV.md）。"
+  have curl || die "未找到 curl（等待服务就绪需要它）。"
+  info "make tracy：把本地全栈带到 $TRACY_URL"
+
+  if [ ! -f "$ROOT_DIR/.env" ]; then
+    info "未发现 .env，先从 .env.mac.example 复制。"
+    cmd_env
+  fi
+
+  if [ ! -d "$ROOT_DIR/.venv" ] || [ ! -d "$ROOT_DIR/.venv-ocr" ] \
+    || [ ! -d "$ROOT_DIR/.venv-vision" ] || [ ! -d "$ROOT_DIR/frontend/node_modules" ]; then
+    info "依赖不完整，先执行安装（幂等，只补缺失项）。"
+    cmd_install || die "依赖安装失败，修好后再跑 make tracy。"
+  fi
+
+  if devctl_running; then
+    info "全栈已在运行（pid $(cat "$PID_FILE")），直接打开页面。"
+    print_endpoints
+    open_browser
+    return 0
+  fi
+
+  local busy="" p
+  for p in $DEV_PORTS; do
+    port_open "$p" && busy="$busy $p"
+  done
+  if [ -n "$busy" ]; then
+    info "端口被占用，但没有本仓库的 .run/dev.pid：$busy"
+    cmd_status
+    info "若是上次异常退出留下的：make down 清理；否则先关掉占用进程再跑 make tracy。"
+    return 1
+  fi
+
+  cmd_up_bg || return 1
+  printf '等待服务就绪（冷启动要加载模型，最长 %ss）' "$TRACY_TIMEOUT"
+  if ! wait_stack; then
+    return 1
+  fi
+  printf '\n'
+  info "就绪。"
+  print_endpoints
+  open_browser
 }
 
 cmd_frontend() {
@@ -276,6 +391,7 @@ case "${1:-}" in
   up-bg) cmd_up_bg ;;
   down) cmd_down ;;
   restart) cmd_restart ;;
+  tracy) cmd_tracy ;;
   status) cmd_status ;;
   logs) cmd_logs ;;
   frontend) cmd_frontend ;;
@@ -288,7 +404,7 @@ case "${1:-}" in
   lint) cmd_lint ;;
   build) cmd_build ;;
   *)
-    printf '用法: bash scripts/devctl.sh <up|up-bg|down|restart|status|logs|install|env|frontend|backend|proto|proto-shots|test|lint|build>\n' >&2
+    printf '用法: bash scripts/devctl.sh <tracy|up|up-bg|down|restart|status|logs|install|env|frontend|backend|proto|proto-shots|test|lint|build>\n' >&2
     exit 2
     ;;
 esac
