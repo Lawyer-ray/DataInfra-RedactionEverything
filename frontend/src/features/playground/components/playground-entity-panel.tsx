@@ -4,6 +4,7 @@ import {
   type FC,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  useCallback,
   useMemo,
   memo,
 } from 'react';
@@ -393,6 +394,11 @@ const BoxList: FC<{
   typeNameById: Map<string, string>;
 }> = ({ boxes, onToggle, typeNameById }) => {
   const t = useT();
+  // 复选框自己已经 toggle 了一次；不拦住冒泡的话整行 onClick 会再 toggle 一次，
+  // 两次抵消 → 表现为「勾选/取消勾选都不生效」（键盘 Space 也同理）。
+  const stopRowToggle = useCallback((event: { stopPropagation: () => void }) => {
+    event.stopPropagation();
+  }, []);
 
   if (boxes.length === 0) {
     return <EmptyDetectionState mode="image" />;
@@ -425,7 +431,10 @@ const BoxList: FC<{
             <Checkbox
               checked={box.selected}
               onCheckedChange={() => onToggle(box.id)}
+              onClick={stopRowToggle}
+              onKeyDown={stopRowToggle}
               className="size-4"
+              data-testid={`playground-box-checkbox-${box.id}`}
             />
             <div className="min-w-0 flex-1">
               <div className="mb-1 flex flex-wrap items-center gap-1.5">
