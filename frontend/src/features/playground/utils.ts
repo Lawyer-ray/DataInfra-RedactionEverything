@@ -2,6 +2,7 @@
 
 import { t } from '@/i18n';
 import { PLAYGROUND_VISION_PAGE_CONCURRENCY } from '@/constants/timing';
+import { getRecommendedVisionPageConcurrency } from '@/hooks/use-service-health';
 import { authFetch, VISION_TIMEOUT } from '@/services/api-client';
 import {
   getSelectionMarkStyle,
@@ -144,7 +145,10 @@ export async function runVisionDetectionPages({
 }: RunVisionDetectionPagesOptions): Promise<{ boxes: BoundingBox[]; totalBoxes: number }> {
   const pages = Array.from({ length: Math.max(1, totalPages) }, (_unused, index) => index + 1);
   const mergedVisualFeatureTypes = Array.from(new Set(visualFeatureTypes));
-  const effectiveConcurrency = mergedVisualFeatureTypes.length > 0 ? 1 : concurrency;
+  const effectiveConcurrency = getRecommendedVisionPageConcurrency(
+    mergedVisualFeatureTypes.length > 0,
+    concurrency,
+  );
   const maxWorkers = Math.max(1, Math.min(effectiveConcurrency, pages.length));
   const boxesByPage = new Map<number, BoundingBox[]>();
   let nextIndex = 0;

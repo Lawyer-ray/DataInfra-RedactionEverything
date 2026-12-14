@@ -18,6 +18,7 @@ export interface ServiceDetail {
   device?: string | null;
   gpu_only_mode?: boolean | null;
   cpu_fallback_risk?: boolean | null;
+  supports_concurrent_pages?: boolean | null;
 }
 
 export interface ServicesHealth {
@@ -28,6 +29,7 @@ export interface ServicesHealth {
   gpu_memory_all?: { index: number; used_mb: number; total_mb: number }[] | null;
   disk?: { total_gb: number; free_gb: number; used_ratio: number } | null;
   accelerator?: string | null;
+  vision_page_concurrency?: number | null;
   services: {
     paddle_ocr: ServiceInfo;
     has_ner: ServiceInfo;
@@ -126,6 +128,9 @@ function normalizeServiceDetail(value: unknown): ServiceDetail | undefined {
   if (typeof raw.cpu_fallback_risk === 'boolean' || raw.cpu_fallback_risk === null) {
     detail.cpu_fallback_risk = raw.cpu_fallback_risk;
   }
+  if (typeof raw.supports_concurrent_pages === 'boolean' || raw.supports_concurrent_pages === null) {
+    detail.supports_concurrent_pages = raw.supports_concurrent_pages;
+  }
   return Object.keys(detail).length ? detail : undefined;
 }
 
@@ -181,6 +186,10 @@ export function normalizeHealthPayload(value: unknown): ServicesHealth {
     accelerator: typeof (data as { accelerator?: unknown }).accelerator === 'string'
       ? ((data as { accelerator?: string }).accelerator as string)
       : null,
+    vision_page_concurrency:
+      typeof (data as { vision_page_concurrency?: unknown }).vision_page_concurrency === 'number'
+        ? (data as { vision_page_concurrency: number }).vision_page_concurrency
+        : null,
     services: normalizedServices,
   };
 }
@@ -257,6 +266,39 @@ function subscribe(listener: HealthListener) {
   return () => {
     listeners.delete(listener);
   };
+}
+
+/**
+ * Determine safe page-level vision concurrency for single-file multi-page recognition.
+ *
+ * Heavy VLMs (LocateAnything-3B on CUDA) stay strictly at 1 concurrent page when
+ * visual features are enabled to prevent VRAM OOM. Lightweight concurrent-safe
+ * backends (e.g. Apple Silicon YOLOWorld-MPS + Apple Vision ANE + 4-slot llama-server)
+ * unlock multi-page pipelining automatically via /health/services capability signals.
+ */
+export function getRecommendedVisionPageConcurrency(
+  hasVisualFeatures: boolean,
+  fallbackConcurrency: number,
+): number {
+  const safeFallback = Math.max(1, Math.min(6, Math.floor(fallbackConcurrency || 1)));
+  const health = snapshot.health;
+  const visualDetail = health?.services?.visual_features?.detail;
+  const backendHint =
+    typeof health?.vision_page_concurrency === 'number' && health.vision_page_concurrency >= 1
+      ? Math.min(6, Math.floor(health.vision_page_concurrency))
+      : null;
+
+  if (!hasVisualFeatures) {
+    return backendHint ? Math.max(safeFallback, backendHint) : safeFallback;
+  }
+
+  const concurrentVisualSafe =
+    visualDetail?.supports_concurrent_pages === true ||
+    visualDetail?.runtime === 'yoloworld-mps';
+  if (!concurrentVisualSafe) {
+    return 1;
+  }
+  return backendHint ?? safeFallback;
 }
 
 export function useServiceHealth() {
