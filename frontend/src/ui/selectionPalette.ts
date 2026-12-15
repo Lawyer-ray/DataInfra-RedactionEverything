@@ -5,9 +5,9 @@ import type { CSSProperties } from 'react';
 export type SelectionTone = 'regex' | 'semantic' | 'visual';
 
 export const selectionToneHex: Record<SelectionTone, string> = {
-  regex: '#6f86a7',
-  semantic: '#10a37f',
-  visual: '#7c6f9c',
+  regex: '#52525b',
+  semantic: '#18181b',
+  visual: '#3f3f46',
 };
 
 type ToneClasses = {
@@ -88,5 +88,6 @@ export function getSelectionMarkStyle(tone: SelectionTone): CSSProperties {
   return {
     backgroundColor: `var(--selection-${tone}-surface)`,
     color: `var(--selection-${tone}-text)`,
+    borderBottom: `1.5px solid var(--selection-${tone}-border)`,
   };
 }

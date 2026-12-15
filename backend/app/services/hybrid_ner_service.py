@@ -48,6 +48,11 @@ class _HaSChunk:
     line_offsets: tuple[int, ...]
 
 
+# Chunk-local coref ids assigned by HaS ("coref_0", "coref_1", ...) collide
+# across chunks, so Stage 3 ignores them and groups by stable text identity.
+_CHUNK_LOCAL_COREF_RE = re.compile(r"coref_\d+")
+
+
 # ORG alias coreference is a subsequence-COVERAGE decision, not a word-table
 # lookup: an alias links to a longer name when this fraction of the alias's
 # glyphs appear in order inside it, and only once the alias is long enough to be
@@ -90,9 +95,37 @@ class HybridNERService:
         "BANK_NAME",
     }
     @staticmethod
-    def _is_org_like_type(type_id: str) -> bool:
+    def _is_org_like_type(
+        type_id: str,
+        linkage_groups_by_type: dict[str, set[str]] | None = None,
+    ) -> bool:
         canonical = canonical_type_id(type_id)
-        return canonical in HybridNERService.ORG_LIKE_TYPE_IDS or "organization_like" in linkage_groups_for_type(canonical)
+        if canonical in HybridNERService.ORG_LIKE_TYPE_IDS:
+            return True
+        groups = (linkage_groups_by_type or {}).get(canonical)
+        if groups is None:
+            groups = linkage_groups_for_type(canonical)
+        return "organization_like" in groups
+
+    @classmethod
+    def _resolve_coref_settings(
+        cls,
+        entity_types: list[EntityTypeConfig],
+    ) -> tuple[set[str], dict[str, set[str]]]:
+        """Derive per-type coreference switch and linkage groups from the selected types."""
+        disabled: set[str] = set()
+        groups_by_type: dict[str, set[str]] = {}
+        for entity_type in entity_types or []:
+            canonical = canonical_type_id(getattr(entity_type, "id", ""))
+            if not canonical:
+                continue
+            enabled = getattr(entity_type, "coref_enabled", True)
+            if enabled is not None and not bool(enabled):
+                disabled.add(canonical)
+            groups = getattr(entity_type, "linkage_groups", None) or []
+            if groups:
+                groups_by_type[canonical] = {str(group) for group in groups}
+        return disabled, groups_by_type
     ENTITY_EDGE_PUNCTUATION = " \t\r\n，。；：、,.!?！？;:()（）[]【】"
     MAX_HAS_TEXT_CHARS = 1_600
     MAX_HAS_CHUNKS = 12
@@ -178,6 +211,7 @@ class HybridNERService:
             text = text[:self.MAX_TEXT_LENGTH]
 
         enabled_type_ids = {canonical_type_id(et.id) for et in entity_types}
+        coref_disabled_types, linkage_groups_by_type = self._resolve_coref_settings(entity_types)
 
         semantic_entity_types = self._select_has_semantic_types(entity_types)
         if semantic_entity_types:
@@ -236,7 +270,13 @@ class HybridNERService:
 
         # Stage 3: 交叉验证 + 指代消解
         logger.info("Stage 3: validation and coreference...")
-        validated_entities = self._cross_validate(all_entities, text, enabled_type_ids)
+        validated_entities = self._cross_validate(
+            all_entities,
+            text,
+            enabled_type_ids,
+            coref_disabled_types=coref_disabled_types,
+            linkage_groups_by_type=linkage_groups_by_type,
+        )
         logger.info("  Kept %d entities after validation", len(validated_entities))
 
         # Prometheus: NER 延迟 + 实体数
@@ -503,11 +543,17 @@ class HybridNERService:
         entities: list[Entity],
         text: str,
         enabled_type_ids: set[str] | None = None,
+        *,
+        coref_disabled_types: set[str] | None = None,
+        linkage_groups_by_type: dict[str, set[str]] | None = None,
     ) -> list[Entity]:
         """Validate, deduplicate, and propagate confirmed mentions."""
         if not entities:
             return []
         enabled_type_ids = enabled_type_ids or set()
+        coref_disabled_types = {
+            canonical_type_id(type_id) for type_id in (coref_disabled_types or set())
+        }
 
         # 1. 验证实体文本是否在原文中正确位置
         semantic_type_ids = self.HAS_SEMANTIC_TYPE_IDS
@@ -611,8 +657,18 @@ class HybridNERService:
 
         deduped = self._dedupe_conflicting_entities(list(entity_map.values()), type_priority, source_rank)
 
-        deduped.extend(self._propagate_confirmed_semantic_mentions(deduped, text))
-        self._link_org_alias_corefs(deduped)
+        deduped.extend(
+            self._propagate_confirmed_semantic_mentions(
+                deduped,
+                text,
+                coref_disabled_types,
+            )
+        )
+        self._link_org_alias_corefs(
+            deduped,
+            coref_disabled_types,
+            linkage_groups_by_type,
+        )
 
         # Assign the same coref id to repeated identical semantic text.
         text_type_to_coref: dict[tuple, str] = {}
@@ -621,7 +677,11 @@ class HybridNERService:
         for entity in deduped:
             if entity.coref_id and entity.coref_id.startswith("<") and entity.coref_id.endswith(">"):
                 continue
-            key = (entity.coref_id or entity.text, entity.type)
+            if canonical_type_id(entity.type) in coref_disabled_types:
+                # Coreference disabled for this type: no shared group is emitted.
+                entity.coref_id = None
+                continue
+            key = (self._coref_group_key(entity), entity.type)
             if key not in text_type_to_coref:
                 coref_counter += 1
                 text_type_to_coref[key] = f"coref_{coref_counter:03d}"
@@ -708,19 +768,33 @@ class HybridNERService:
             selected.append(max(cluster, key=rank))
         return selected
 
-    def _propagate_confirmed_semantic_mentions(self, entities: list[Entity], text: str) -> list[Entity]:
+    def _propagate_confirmed_semantic_mentions(
+        self,
+        entities: list[Entity],
+        text: str,
+        coref_disabled_types: set[str] | None = None,
+    ) -> list[Entity]:
         """Mark every exact occurrence of semantic values already confirmed by HaS."""
+        disabled_types = {
+            canonical_type_id(type_id) for type_id in (coref_disabled_types or set())
+        }
         existing_ranges = [(entity.start, entity.end) for entity in entities]
         propagated: list[Entity] = []
 
         for source_entity in entities:
             if source_entity.source not in {"has", "llm"}:
                 continue
+            if canonical_type_id(source_entity.type) in disabled_types:
+                continue
             if source_entity.type not in self.HAS_SEMANTIC_TYPE_IDS and not str(source_entity.type).lower().startswith("custom_"):
                 continue
             value = str(source_entity.text or "").strip()
             if len(value) < 2:
                 continue
+
+            source_coref = str(getattr(source_entity, "coref_id", "") or "")
+            if _CHUNK_LOCAL_COREF_RE.fullmatch(source_coref):
+                source_coref = ""
 
             start = 0
             while True:
@@ -740,17 +814,27 @@ class HybridNERService:
                         page=getattr(source_entity, "page", 1),
                         confidence=propagated_conf,
                         source="has",
-                        coref_id=source_entity.coref_id or f"semantic:{source_entity.type}:{value}",
+                        coref_id=source_coref or None,
                     ))
                     existing_ranges.append((pos, end))
                 start = end
 
         return propagated
 
-    def _link_org_alias_corefs(self, entities: list[Entity]) -> None:
+    def _link_org_alias_corefs(
+        self,
+        entities: list[Entity],
+        coref_disabled_types: set[str] | None = None,
+        linkage_groups_by_type: dict[str, set[str]] | None = None,
+    ) -> None:
+        disabled_types = {
+            canonical_type_id(type_id) for type_id in (coref_disabled_types or set())
+        }
         orgs = [
             entity for entity in entities
-            if self._is_org_like_type(getattr(entity, "type", "")) and entity.text
+            if canonical_type_id(getattr(entity, "type", "")) not in disabled_types
+            and self._is_org_like_type(getattr(entity, "type", ""), linkage_groups_by_type)
+            and entity.text
         ]
         if len(orgs) < 2:
             return
@@ -766,10 +850,22 @@ class HybridNERService:
                 if self._org_names_look_related(
                     alias_compact, self._compact_org_name(canonical.text)
                 ):
-                    shared_coref = canonical.coref_id or f"org_alias:{canonical.text}"
+                    shared_coref = f"org_alias:{canonical.text}"
                     canonical.coref_id = shared_coref
                     alias.coref_id = shared_coref
                     break
+
+    @staticmethod
+    def _coref_group_key(entity: Entity) -> str:
+        """Group repeated mentions by text; org alias links share one explicit group.
+
+        Chunk-local HaS coref ids (coref_0, ...) are ignored because they collide
+        across chunks; identical text in the same type is the stable signal.
+        """
+        coref_id = str(getattr(entity, "coref_id", "") or "")
+        if coref_id.startswith("org_alias:"):
+            return coref_id
+        return entity.text
 
     @classmethod
     def _org_names_look_related(cls, alias_compact: str, canonical_compact: str) -> bool:

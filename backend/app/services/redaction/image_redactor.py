@@ -1,6 +1,6 @@
 """
 图片匿名化模块
-处理图片/扫描件的区域匿名化（马赛克 / 高斯模糊 / 纯色填充）
+处理图片/扫描件的区域匿名化（马赛克 / 高斯模糊 / 纯色填充 / 涂黑）
 委托给 VisionService.apply_redaction 执行实际图像处理
 """
 import logging
@@ -15,7 +15,7 @@ DEFAULT_IMAGE_REDACTION_STRENGTH = 75
 MIN_IMAGE_REDACTION_STRENGTH = 1  # lower clamp bound for redaction strength
 MAX_IMAGE_REDACTION_STRENGTH = 100  # upper clamp bound for redaction strength
 DEFAULT_IMAGE_FILL_COLOR = "#000000"
-_VALID_IMAGE_REDACTION_METHODS = {"mosaic", "blur", "fill"}
+_VALID_IMAGE_REDACTION_METHODS = {"mosaic", "blur", "fill", "blackout"}
 _VISUAL_SAFE_FILL_RGB_MIN = 245
 _OVERSIZED_BOX_AREA_RATIO = 0.45
 _OVERSIZED_BOX_EDGE_RATIO = 0.85

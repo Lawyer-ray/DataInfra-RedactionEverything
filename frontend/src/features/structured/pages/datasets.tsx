@@ -6,6 +6,7 @@ import { useSearchParams } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { cn } from '@/lib/utils';
 import { useT } from '@/i18n';
 import {
   getStructuredPolicy,
@@ -33,6 +34,8 @@ import {
 } from '../lib/dataset-utils';
 import { profileToPolicy, type FieldReviewProgress } from '../lib/policy-utils';
 
+type DetailViewMode = 'policy' | 'preview';
+
 export function StructuredDatasets() {
   const t = useT();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -40,6 +43,7 @@ export function StructuredDatasets() {
   const connectionsState = useConnections();
   const notice = useNotice();
   const [selectedDatasetId, setSelectedDatasetId] = React.useState('');
+  const [detailView, setDetailView] = React.useState<DetailViewMode>('policy');
   const [profile, setProfile] = React.useState<StructuredProfile | null>(null);
   const [policy, setPolicy] = React.useState<StructuredColumnPolicy[]>([]);
   const [preview, setPreview] = React.useState<StructuredPreview | null>(null);
@@ -57,7 +61,8 @@ export function StructuredDatasets() {
   const selectedDataset =
     datasetsState.datasets.find((dataset) => dataset.id === selectedDatasetId) ?? null;
   const returnToDelivery = searchParams.get('returnTo') === 'delivery';
-  const returnDeliveryUrl = returnToDelivery && selectedDataset ? deliveryUrlForDataset(selectedDataset) : '';
+  const returnDeliveryUrl =
+    returnToDelivery && selectedDataset ? deliveryUrlForDataset(selectedDataset) : '';
   const reviewedDatasetIds = React.useMemo(() => {
     const ids = new Set(completedDatasetIds);
     datasetsState.datasets.forEach((dataset) => {
@@ -69,7 +74,9 @@ export function StructuredDatasets() {
   const reviewScopeDatasets = React.useMemo(
     () =>
       selectedDataset
-        ? datasetsState.datasets.filter((dataset) => isSameDatasetReviewScope(dataset, selectedDataset))
+        ? datasetsState.datasets.filter((dataset) =>
+            isSameDatasetReviewScope(dataset, selectedDataset),
+          )
         : datasetsState.datasets,
     [datasetsState.datasets, selectedDataset],
   );
@@ -86,11 +93,14 @@ export function StructuredDatasets() {
   const fieldReviewTotalPages = profile && fieldCount > 0 ? fieldPageCount : 0;
   const fieldReviewReviewedPages = profile
     ? Math.min(
-        [...reviewedFieldPages].filter((pageIndex) => pageIndex >= 0 && pageIndex < fieldPageCount).length,
+        [...reviewedFieldPages].filter((pageIndex) => pageIndex >= 0 && pageIndex < fieldPageCount)
+          .length,
         fieldPageCount,
       )
     : 0;
-  const fieldReviewComplete = Boolean(profile) && (fieldReviewTotalPages === 0 || fieldReviewReviewedPages >= fieldReviewTotalPages);
+  const fieldReviewComplete =
+    Boolean(profile) &&
+    (fieldReviewTotalPages === 0 || fieldReviewReviewedPages >= fieldReviewTotalPages);
   const currentFieldPageReviewed = Boolean(profile && reviewedFieldPages.has(safeFieldPage));
   const fieldReviewProgress: FieldReviewProgress = {
     reviewedPages: fieldReviewReviewedPages,
@@ -114,9 +124,13 @@ export function StructuredDatasets() {
     const source = searchParams.get('source');
     const datasetId = searchParams.get('datasetId') ?? '';
     const key = `${source}:${registered}:${datasetId}`;
-    if (!['database', 'file'].includes(source ?? '') || registered <= 0 || handoffNoticeRef.current === key) return;
+    if (!['database', 'file'].includes(source ?? '') || registered <= 0 || handoffNoticeRef.current === key)
+      return;
     handoffNoticeRef.current = key;
-    const sourceLabel = source === 'database' ? t('structured.datasets.source.database') : t('structured.datasets.source.file');
+    const sourceLabel =
+      source === 'database'
+        ? t('structured.datasets.source.database')
+        : t('structured.datasets.source.file');
     notice.setMessage(
       registered === 1
         ? t('structured.datasets.notice.handoffSingle').replace('{source}', sourceLabel)
@@ -135,6 +149,7 @@ export function StructuredDatasets() {
     setPolicyDirty(false);
     setFieldPage(0);
     setReviewedFieldPages(new Set());
+    setDetailView('policy');
   }
 
   React.useEffect(() => {
@@ -145,17 +160,19 @@ export function StructuredDatasets() {
       selectedDataset.policy_updated_at ?? '',
       selectedDataset.policy_reviewed_at ?? '',
     ].join(':');
-    if (restoredDatasetIdRef.current === restoreKey && profile?.dataset_id === selectedDataset.id) return;
+    if (restoredDatasetIdRef.current === restoreKey && profile?.dataset_id === selectedDataset.id)
+      return;
 
     const hasLocalReviewState =
-      profile?.dataset_id === selectedDataset.id ||
-      preview?.dataset_id === selectedDataset.id;
+      profile?.dataset_id === selectedDataset.id || preview?.dataset_id === selectedDataset.id;
     if (!hasLocalReviewState) {
       resetDatasetReviewState();
     }
 
     const hasStoredReviewState = Boolean(
-      selectedDataset.profile_updated_at || selectedDataset.policy_updated_at || selectedDataset.policy_reviewed_at,
+      selectedDataset.profile_updated_at ||
+        selectedDataset.policy_updated_at ||
+        selectedDataset.policy_reviewed_at,
     );
     if (!hasStoredReviewState) {
       restoredDatasetIdRef.current = restoreKey;
@@ -172,9 +189,14 @@ export function StructuredDatasets() {
       const restoredPolicy = storedPolicy.columns.length
         ? storedPolicy.columns
         : storedProfile.columns.map(profileToPolicy);
-      const restoredPageCount = Math.max(1, Math.ceil(storedProfile.columns.length / FIELD_POLICY_PAGE_SIZE));
+      const restoredPageCount = Math.max(
+        1,
+        Math.ceil(storedProfile.columns.length / FIELD_POLICY_PAGE_SIZE),
+      );
       const wasReviewed = Boolean(selectedDataset.policy_reviewed_at);
-      const restoredPreview = wasReviewed ? await previewStructuredDataset(selectedDataset.id) : null;
+      const restoredPreview = wasReviewed
+        ? await previewStructuredDataset(selectedDataset.id)
+        : null;
       if (cancelled) return;
       setProfile(storedProfile);
       setPolicy(restoredPreview?.policy ?? restoredPolicy);
@@ -243,6 +265,7 @@ export function StructuredDatasets() {
       setPreview(null);
       setFieldPage(0);
       setReviewedFieldPages(new Set());
+      setDetailView('policy');
     });
   }
 
@@ -261,6 +284,7 @@ export function StructuredDatasets() {
       setPreview(response);
       setPolicy(response.policy);
       setCompletedDatasetIds((current) => new Set([...current, selectedDatasetId]));
+      setDetailView('preview');
       await datasetsState.refresh();
     });
   }
@@ -275,6 +299,7 @@ export function StructuredDatasets() {
       const response = await previewStructuredDataset(selectedDatasetId);
       setPreview(response);
       setPolicy(response.policy);
+      setDetailView('preview');
     });
   }
 
@@ -306,6 +331,7 @@ export function StructuredDatasets() {
 
   function advanceFieldReview() {
     if (!profile) return;
+    setDetailView('policy');
     const nextReviewedPages = new Set(reviewedFieldPages);
     nextReviewedPages.add(safeFieldPage);
     setReviewedFieldPages(nextReviewedPages);
@@ -318,21 +344,32 @@ export function StructuredDatasets() {
     setFieldPage(nextUnreviewed ?? safeFieldPage);
   }
 
+  const datasetMeta = selectedDataset
+    ? t('structured.common.datasetMeta')
+        .replace('{kind}', selectedDataset.dataset_type.toUpperCase())
+        .replace('{columns}', String(selectedDataset.column_count))
+        .replace('{rows}', String(selectedDataset.row_count_estimate ?? 0))
+    : '';
+
   return (
     <StructuredFrame
-      eyebrow={t('structured.datasets.eyebrow')}
       title={t('structured.datasets.title')}
       description={t('structured.datasets.description')}
       notices={notice}
       fit
       actions={
-        <Button variant="outline" size="sm" onClick={() => void datasetsState.refresh()}>
-          <RefreshCw className="size-4" />
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 gap-1.5 text-xs"
+          onClick={() => void datasetsState.refresh()}
+        >
+          <RefreshCw className="size-3.5" />
           {t('structured.datasets.refresh')}
         </Button>
       }
     >
-      <section className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-2">
+      <section className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3">
         <PolicyCanvas
           dataset={selectedDataset}
           profile={profile}
@@ -353,7 +390,9 @@ export function StructuredDatasets() {
           }}
           returnDeliveryUrl={returnDeliveryUrl}
         />
-        <div className="grid min-h-0 gap-2 xl:grid-cols-[17rem_minmax(0,1fr)_22rem]">
+
+        {/* Unified Master-Detail Workspace (2-column, zero nested card walls) */}
+        <div className="grid min-h-0 overflow-hidden rounded-xl border border-border bg-card lg:grid-cols-[248px_minmax(0,1fr)]">
           <DatasetPickerCard
             datasets={datasetsState.datasets}
             connections={connectionsState.connections}
@@ -363,24 +402,86 @@ export function StructuredDatasets() {
             onSelect={selectDataset}
             compact
           />
-          <ProfilePolicyCard
-            dataset={selectedDataset}
-            profile={profile}
-            policy={policy}
-            fieldPage={safeFieldPage}
-            currentPageReviewed={fieldReviewProgress.currentPageReviewed}
-            reviewedPageCount={fieldReviewReviewedPages}
-            pageCount={fieldReviewTotalPages || 1}
-            onFieldPageChange={setFieldPage}
-            onPolicyChange={handlePolicyChange}
-          />
-          <PreviewCard
-            preview={preview}
-            profile={profile}
-            loading={notice.busy === 'autoPreview' || notice.busy === 'preview' || notice.busy === 'policyPreview'}
-          />
+
+          <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+            {/* Unified Detail Header with Policy / Preview segmented switch */}
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/80 px-4 py-2">
+              <div className="flex min-w-0 items-baseline gap-2.5">
+                <h2 className="truncate text-[13.5px] font-semibold tracking-tight text-foreground">
+                  {selectedDataset ? selectedDataset.name : t('structured.policy.title')}
+                </h2>
+                {datasetMeta ? (
+                  <span className="hidden truncate font-mono text-[11px] text-muted-foreground sm:inline">
+                    {datasetMeta}
+                  </span>
+                ) : null}
+              </div>
+
+              <div
+                className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border/80 bg-muted/45 p-0.5 text-xs"
+                role="tablist"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={detailView === 'policy'}
+                  onClick={() => setDetailView('policy')}
+                  className={cn(
+                    'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                    detailView === 'policy'
+                      ? 'bg-background text-foreground shadow-[var(--shadow-sm)]'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {t('structured.policy.title')}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={detailView === 'preview'}
+                  onClick={() => setDetailView('preview')}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                    detailView === 'preview'
+                      ? 'bg-background text-foreground shadow-[var(--shadow-sm)]'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <span>{t('structured.preview.title')}</span>
+                  {preview ? (
+                    <span className="size-1.5 rounded-full bg-[var(--sig-ok)]" aria-hidden="true" />
+                  ) : null}
+                </button>
+              </div>
+            </div>
+
+            {detailView === 'policy' ? (
+              <ProfilePolicyCard
+                dataset={selectedDataset}
+                profile={profile}
+                policy={policy}
+                fieldPage={safeFieldPage}
+                currentPageReviewed={fieldReviewProgress.currentPageReviewed}
+                reviewedPageCount={fieldReviewReviewedPages}
+                pageCount={fieldReviewTotalPages || 1}
+                onFieldPageChange={setFieldPage}
+                onPolicyChange={handlePolicyChange}
+              />
+            ) : (
+              <PreviewCard
+                preview={preview}
+                profile={profile}
+                loading={
+                  notice.busy === 'autoPreview' ||
+                  notice.busy === 'preview' ||
+                  notice.busy === 'policyPreview'
+                }
+              />
+            )}
+          </div>
         </div>
       </section>
+
       <ConfirmDialog
         open={Boolean(pendingSwitchDatasetId)}
         title={t('structured.datasets.confirmSwitch.title')}

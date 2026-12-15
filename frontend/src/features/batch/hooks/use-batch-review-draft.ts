@@ -173,6 +173,7 @@ export function useReviewDraft(deps: ReviewDraftDeps): {
           const map = await fetchCachedBatchPreviewMap(
             previewPayload.entities,
             cfg.replacementMode,
+            cfg,
           );
           if (loadSeq !== reviewLoadSeqRef.current || controller.signal.aborted) return;
           setPreviewEntityMap(map);
@@ -282,7 +283,7 @@ export function useReviewDraft(deps: ReviewDraftDeps): {
           const map =
             isReadOnlyOutputRow && Object.keys(storedMap).length > 0
               ? storedMap
-              : await fetchCachedBatchPreviewMap(mapped, cfg.replacementMode);
+              : await fetchCachedBatchPreviewMap(mapped, cfg.replacementMode, cfg);
           if (loadSeq !== reviewLoadSeqRef.current || controller.signal.aborted) return;
           setPreviewEntityMap(Object.keys(map).length > 0 ? map : fallbackMap);
           reviewLastSavedJsonRef.current = JSON.stringify({
@@ -322,6 +323,8 @@ export function useReviewDraft(deps: ReviewDraftDeps): {
     [
       activeJobId,
       cfg.replacementMode,
+      cfg.bidMode,
+      cfg.bidKeepNamesText,
       isPreviewMode,
       itemIdByFileIdRef,
       reviewFile?.analyzeStatus,

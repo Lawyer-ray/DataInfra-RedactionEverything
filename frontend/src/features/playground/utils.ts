@@ -58,6 +58,7 @@ export async function runVisionDetection(
   externalSignal?: AbortSignal,
   page = 1,
   force = false,
+  corefEnabled?: boolean,
 ): Promise<{ boxes: BoundingBox[]; resultImage?: string }> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), VISION_FETCH_TIMEOUT_MS);
@@ -80,6 +81,7 @@ export async function runVisionDetection(
       body: JSON.stringify({
         selected_ocr_has_types: ocrHasTypes,
         selected_visual_feature_types: Array.from(new Set(visualFeatureTypes)),
+        coref_enabled: corefEnabled,
       }),
       signal: controller.signal,
     });
@@ -126,6 +128,7 @@ interface RunVisionDetectionPagesOptions {
   signal?: AbortSignal;
   concurrency?: number;
   force?: boolean;
+  corefEnabled?: boolean;
   label: string;
   setLoadingMessage?: (message: string) => void;
   onPageComplete?: (payload: VisionPageCompletePayload) => void;
@@ -139,6 +142,7 @@ export async function runVisionDetectionPages({
   signal,
   concurrency = PLAYGROUND_VISION_PAGE_CONCURRENCY,
   force = false,
+  corefEnabled,
   label,
   setLoadingMessage,
   onPageComplete,
@@ -168,6 +172,7 @@ export async function runVisionDetectionPages({
           signal,
           page,
           force,
+          corefEnabled,
         );
         break;
       } catch (error) {

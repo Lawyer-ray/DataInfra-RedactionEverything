@@ -1,11 +1,9 @@
 ﻿// Copyright 2026 DataInfra-RedactionEverything Contributors
 
-import { type FC, useEffect, useMemo, useState } from 'react';
+import { type FC, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Skeleton } from '@/components/ui/skeleton';
-import { PaginationRail } from '@/components/PaginationRail';
 import { getEntityTypeName } from '@/config/entityTypes';
 import { useT } from '@/i18n';
 import { cn } from '@/lib/utils';
@@ -16,19 +14,15 @@ import type { PipelineConfig, VisionTypeConfig } from '../types';
 
 type RecognitionCtx = ReturnType<typeof usePlayground>['recognition'];
 const CONFIG_TILE_PAGE_SIZE = 12;
-const VISION_PIPELINE_PAGE_SIZE = 12; // 3×4 on xl (grid is xl:grid-cols-4)
-const TEXT_SEMANTIC_PAGE_SIZE = 24;
-const TEXT_REGEX_PAGE_SIZE = 12;
-const CONFIG_TILE_GRID_CLASS =
-  'grid min-h-0 flex-1 content-start auto-rows-[2.42rem] grid-cols-2 gap-1.5 p-2 sm:grid-cols-3 xl:grid-cols-4';
-const TEXT_REGEX_TILE_GRID_CLASS =
-  'grid shrink-0 auto-rows-[2.42rem] grid-cols-2 gap-1.5 p-2 sm:grid-cols-3 xl:grid-cols-4';
-const TEXT_SEMANTIC_TILE_GRID_CLASS =
-  'grid min-h-0 flex-1 content-evenly auto-rows-[2.42rem] grid-cols-2 gap-1.5 p-2 sm:grid-cols-3 xl:grid-cols-4';
-const VISION_TILE_GRID_CLASS =
-  'grid min-h-0 flex-1 content-evenly auto-rows-[2.42rem] grid-cols-2 gap-1.5 p-2 sm:grid-cols-3 xl:grid-cols-4';
+// 平铺勾选列表：每个识别项就是一行复选框，不再套一层圆角边框，避免“卡片里再放一堆卡片”。
+const CONFIG_TILE_GRID_CLASS = 'grid content-start grid-cols-3 gap-x-1 gap-y-0.5 p-1.5';
 const CONFIG_BUBBLE_CLASS =
-  'flex min-h-[2.42rem] min-w-0 cursor-pointer items-center gap-1.5 self-stretch overflow-hidden rounded-xl border px-2.5 py-1.5 text-[11px] leading-4 transition-colors';
+  'flex h-7 min-w-0 cursor-pointer items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-[12px] leading-4 text-foreground/85 transition-colors hover:bg-secondary/70';
+const CONFIG_BUBBLE_SELECTED_CLASS = 'bg-secondary font-medium text-foreground hover:bg-secondary';
+// 长列表滚到底部时仍能看见分组名和“全选”，不必往回滚。
+const GROUP_HEADER_CLASS =
+  'sticky top-0 z-10 flex shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-card px-2.5 py-1';
+const GROUP_TITLE_CLASS = 'truncate text-[11.5px] font-semibold tracking-[0.01em] text-foreground';
 
 // Drop repeated chips: same id, or same display name (e.g. a type surfaced twice
 // across domains). Keeps the first occurrence so the playground never shows a label twice.
@@ -101,42 +95,8 @@ function ConfigLoadingState({
   );
 }
 
-function ConfigGroupEmptyState({ label, compact = false }: { label: string; compact?: boolean }) {
-  return (
-    <div
-      className={cn(
-        'flex flex-1 items-center justify-center rounded-xl border border-dashed border-border/70 bg-background/75 px-3 text-center text-xs leading-5 text-muted-foreground',
-        compact ? 'min-h-[2.1rem] text-[11px] leading-4 [&_span]:truncate' : 'min-h-[5.75rem]',
-      )}
-    >
-      <span className="min-w-0">{label}</span>
-    </div>
-  );
-}
-
 export const TextTypeGroups: FC<{ rec: RecognitionCtx }> = ({ rec }) => {
   const t = useT();
-  const [groupPages, setGroupPages] = useState<Record<string, number>>({});
-
-  // Reset pagination when groups change or preset is applied
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- clamping page indices when group data changes
-    setGroupPages((current) => {
-      const next = { ...current };
-      rec.playgroundTextGroups.forEach((group) => {
-        const pageSize = group.key === 'regex' ? TEXT_REGEX_PAGE_SIZE : TEXT_SEMANTIC_PAGE_SIZE;
-        const totalPages = Math.max(1, Math.ceil(group.types.length / pageSize));
-        next[group.key] = Math.min(next[group.key] ?? 1, totalPages);
-      });
-      return next;
-    });
-  }, [rec.playgroundTextGroups]);
-
-  // Jump to page 1 when preset selection changes so user sees the updated checkboxes
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- resetting pagination on preset change
-    setGroupPages({});
-  }, [rec.playgroundPresetTextId]);
 
   if (rec.textConfigState === 'loading') {
     return (
@@ -169,57 +129,31 @@ export const TextTypeGroups: FC<{ rec: RecognitionCtx }> = ({ rec }) => {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {rec.playgroundTextGroups.map((rawGroup) => {
         const group = { ...rawGroup, types: dedupeTypesByIdName(rawGroup.types) };
-        const isRegexGroup = group.key === 'regex';
-        const pageSize = isRegexGroup ? TEXT_REGEX_PAGE_SIZE : TEXT_SEMANTIC_PAGE_SIZE;
         const ids = group.types.map((type) => type.id);
         const allOn = ids.length > 0 && ids.every((id) => rec.selectedTypes.includes(id));
         const toneClasses = getSelectionToneClasses(group.tone);
-        const totalPages = Math.max(1, Math.ceil(group.types.length / pageSize));
-        const page = groupPages[group.key] ?? 1;
-        const visibleTypes = group.types.slice((page - 1) * pageSize, page * pageSize);
 
         return (
           <section
             key={group.key}
-            className={cn(
-              'flex min-h-0 flex-col overflow-hidden rounded-[20px] border border-border/70 bg-[var(--surface-control)] shadow-[var(--shadow-sm)]',
-              isRegexGroup ? 'shrink-0 basis-auto' : 'flex-1 basis-0',
-            )}
+            className="flex flex-col border-t border-border/60 first:border-t-0"
             data-testid={`playground-text-group-${group.key}`}
           >
-            <div
-              className={cn(
-                'flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5',
-                toneClasses.headerSurface,
-              )}
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <span className={cn('size-2 rounded-full', toneClasses.dot)} />
-                <span
-                  className={cn(
-                    'truncate text-xs font-semibold tracking-[0.02em]',
-                    toneClasses.titleText,
-                  )}
-                >
-                  {group.label}
-                </span>
-                <Badge
-                  variant="secondary"
-                  className={cn(
-                    'rounded-full border bg-background/85 px-2 py-0.5 shadow-none',
-                    toneClasses.badgeText,
-                  )}
-                >
+            <div className={GROUP_HEADER_CLASS}>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className={cn('size-1.5 rounded-full', toneClasses.dot)} />
+                <span className={GROUP_TITLE_CLASS}>{group.label}</span>
+                <span className="font-mono text-[11px] text-muted-foreground">
                   {group.types.length}
-                </Badge>
+                </span>
               </div>
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-6 shrink-0 whitespace-nowrap rounded-full px-2 text-[10px]"
+                className="h-6 shrink-0 whitespace-nowrap rounded-md px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
                 disabled={ids.length === 0}
                 onClick={() => rec.setPlaygroundTextTypeGroupSelection(ids, !allOn)}
               >
@@ -227,19 +161,12 @@ export const TextTypeGroups: FC<{ rec: RecognitionCtx }> = ({ rec }) => {
               </Button>
             </div>
             {group.types.length === 0 ? (
-              <div className={cn('flex min-h-0 flex-1', isRegexGroup ? 'p-1' : 'p-2')}>
-                <ConfigGroupEmptyState
-                  label={t('playground.customFallbackEmpty')}
-                  compact={isRegexGroup}
-                />
-              </div>
+              <p className="px-2.5 py-1.5 text-[11px] text-muted-foreground/80">
+                {t('playground.customFallbackEmpty')}
+              </p>
             ) : (
-              <div
-                className={
-                  isRegexGroup ? TEXT_REGEX_TILE_GRID_CLASS : TEXT_SEMANTIC_TILE_GRID_CLASS
-                }
-              >
-                {visibleTypes.map((type) => {
+              <div className={CONFIG_TILE_GRID_CLASS}>
+                {group.types.map((type) => {
                   const checked = rec.selectedTypes.includes(type.id);
                   const typeName = resolveTextTypeName(type.id, type.name, t);
                   return (
@@ -247,9 +174,7 @@ export const TextTypeGroups: FC<{ rec: RecognitionCtx }> = ({ rec }) => {
                       key={`${group.key}-${type.id}`}
                       className={cn(
                         CONFIG_BUBBLE_CLASS,
-                        checked
-                          ? toneClasses.cardSelectedCompact
-                          : 'border-border/70 bg-background hover:border-border hover:bg-accent/35',
+                        checked && CONFIG_BUBBLE_SELECTED_CLASS,
                       )}
                       title={type.description || typeName}
                     >
@@ -269,27 +194,6 @@ export const TextTypeGroups: FC<{ rec: RecognitionCtx }> = ({ rec }) => {
                     </label>
                   );
                 })}
-                {!isRegexGroup &&
-                  Array.from({ length: Math.max(0, pageSize - visibleTypes.length) }, (_, idx) => (
-                    <div key={`pad-${idx}`} aria-hidden className="invisible" />
-                  ))}
-              </div>
-            )}
-            {group.types.length > 0 && (
-              <div className="mt-auto shrink-0 border-t border-border/70 px-1.5 py-1.5">
-                <PaginationRail
-                  page={page}
-                  pageSize={pageSize}
-                  totalItems={group.types.length}
-                  totalPages={totalPages}
-                  compact
-                  onPageChange={(nextPage) => {
-                    setGroupPages((current) => ({
-                      ...current,
-                      [group.key]: nextPage,
-                    }));
-                  }}
-                />
               </div>
             )}
           </section>
@@ -301,8 +205,6 @@ export const TextTypeGroups: FC<{ rec: RecognitionCtx }> = ({ rec }) => {
 
 export const VisionPipelines: FC<{ rec: RecognitionCtx }> = ({ rec }) => {
   const t = useT();
-  const [pipelinePages, setPipelinePages] = useState<Record<string, number>>({});
-  const pageSize = VISION_PIPELINE_PAGE_SIZE;
   const displayPipelines = useMemo(() => {
     const ocrPipeline = rec.pipelines.find((pipeline) => pipeline.mode === 'ocr_has');
     const visualPipeline = rec.pipelines.find((pipeline) => pipeline.mode === 'visual_features');
@@ -333,18 +235,6 @@ export const VisionPipelines: FC<{ rec: RecognitionCtx }> = ({ rec }) => {
 
     return mergedPipelines;
   }, [rec.pipelines, t]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- clamping page indices when pipeline data changes
-    setPipelinePages((current) => {
-      const next = { ...current };
-      displayPipelines.forEach((pipeline) => {
-        const totalPages = Math.max(1, Math.ceil(pipeline.types.length / pageSize));
-        next[pipeline.mode] = Math.min(next[pipeline.mode] ?? 1, totalPages);
-      });
-      return next;
-    });
-  }, [displayPipelines, pageSize]);
 
   if (rec.visionConfigState === 'loading') {
     return (
@@ -377,7 +267,7 @@ export const VisionPipelines: FC<{ rec: RecognitionCtx }> = ({ rec }) => {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {displayPipelines.map((pipeline) => {
         const isVisualFeatures = pipeline.mode === 'visual_features';
         const pipelineTypes = pipeline.types;
@@ -389,52 +279,29 @@ export const VisionPipelines: FC<{ rec: RecognitionCtx }> = ({ rec }) => {
           recommendedIds.length > 0 && recommendedIds.every((id) => selectedSet.includes(id));
         const tone: SelectionTone = isVisualFeatures ? 'visual' : 'semantic';
         const toneClasses = getSelectionToneClasses(tone);
-        const totalPages = Math.max(1, Math.ceil(pipelineTypes.length / pageSize));
-        const page = pipelinePages[pipeline.mode] ?? 1;
-        const visibleTypes = pipelineTypes.slice((page - 1) * pageSize, page * pageSize);
 
         return (
           <section
             key={pipeline.mode}
-            className="flex min-h-0 flex-1 basis-0 flex-col overflow-hidden rounded-[20px] border border-border/70 bg-[var(--surface-control)] shadow-[var(--shadow-sm)]"
+            className="flex flex-col border-t border-border/60 first:border-t-0"
             data-testid={`playground-pipeline-${pipeline.mode}`}
           >
-            <div
-              className={cn(
-                'flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5',
-                toneClasses.headerSurface,
-              )}
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <span className={cn('size-2 rounded-full', toneClasses.dot)} />
-                <span
-                  className={cn(
-                    'truncate text-xs font-semibold tracking-[0.02em]',
-                    toneClasses.titleText,
-                  )}
-                >
-                  {isVisualFeatures ? t('playground.visualRegionRange') : t('playground.imageTextRange')}
+            <div className={GROUP_HEADER_CLASS}>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className={cn('size-1.5 rounded-full', toneClasses.dot)} />
+                <span className={GROUP_TITLE_CLASS}>
+                  {isVisualFeatures
+                    ? t('playground.visualRegionRange')
+                    : t('playground.imageTextRange')}
                 </span>
-                <Badge
-                  variant="secondary"
-                  className={cn(
-                    'rounded-full border bg-background/85 px-2 py-0.5 shadow-none',
-                    toneClasses.badgeText,
-                  )}
-                >
+                <span className="font-mono text-[11px] text-muted-foreground">
                   {pipelineTypes.length}
-                </Badge>
-                <Badge
-                  variant="secondary"
-                  className="rounded-full border border-border/70 bg-background/70 px-2 py-0.5 font-medium text-muted-foreground shadow-none"
-                >
-                  {isVisualFeatures ? t('playground.visualFeatureShort') : t('playground.ocrShort')}
-                </Badge>
+                </span>
               </div>
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-6 shrink-0 whitespace-nowrap rounded-full px-2 text-[10px]"
+                className="h-6 shrink-0 whitespace-nowrap rounded-md px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
                 disabled={recommendedIds.length === 0}
                 onClick={() => {
                   rec.clearPlaygroundVisionPresetTracking();
@@ -461,12 +328,12 @@ export const VisionPipelines: FC<{ rec: RecognitionCtx }> = ({ rec }) => {
               </Button>
             </div>
             {pipelineTypes.length === 0 ? (
-              <div className="flex min-h-0 flex-1 p-2">
-                <ConfigGroupEmptyState label={t('playground.visionPipelineEmpty')} />
-              </div>
+              <p className="px-2.5 py-1.5 text-[11px] text-muted-foreground/80">
+                {t('playground.visionPipelineEmpty')}
+              </p>
             ) : (
-              <div className={VISION_TILE_GRID_CLASS}>
-                {visibleTypes.map((type) => {
+              <div className={CONFIG_TILE_GRID_CLASS}>
+                {pipelineTypes.map((type) => {
                   const typeMode = type.pipelineMode ?? pipeline.mode;
                   const checked =
                     typeMode === 'visual_features'
@@ -477,20 +344,14 @@ export const VisionPipelines: FC<{ rec: RecognitionCtx }> = ({ rec }) => {
                       key={`${typeMode}-${type.id}`}
                       className={cn(
                         CONFIG_BUBBLE_CLASS,
-                        checked
-                          ? toneClasses.cardSelectedCompact
-                          : 'border-border/70 bg-background hover:border-border hover:bg-accent/35',
+                        checked && CONFIG_BUBBLE_SELECTED_CLASS,
                       )}
                       title={type.description || type.name}
                     >
                       <Checkbox
                         checked={checked}
-                        onCheckedChange={() =>
-                          rec.toggleVisionType(type.id, typeMode)
-                        }
-                        aria-label={
-                          localizeRecognitionTypeName(type, t)
-                        }
+                        onCheckedChange={() => rec.toggleVisionType(type.id, typeMode)}
+                        aria-label={localizeRecognitionTypeName(type, t)}
                         className="size-3.5"
                       />
                       <span className="min-w-0 truncate font-medium">
@@ -499,26 +360,6 @@ export const VisionPipelines: FC<{ rec: RecognitionCtx }> = ({ rec }) => {
                     </label>
                   );
                 })}
-                {Array.from({ length: Math.max(0, pageSize - visibleTypes.length) }, (_, idx) => (
-                  <div key={`pad-${idx}`} aria-hidden className="invisible" />
-                ))}
-              </div>
-            )}
-            {pipelineTypes.length > 0 && (
-              <div className="mt-auto shrink-0 border-t border-border/70 px-1.5 py-1.5">
-                <PaginationRail
-                  page={page}
-                  pageSize={pageSize}
-                  totalItems={pipelineTypes.length}
-                  totalPages={totalPages}
-                  compact
-                  onPageChange={(nextPage) => {
-                    setPipelinePages((current) => ({
-                      ...current,
-                      [pipeline.mode]: nextPage,
-                    }));
-                  }}
-                />
               </div>
             )}
           </section>

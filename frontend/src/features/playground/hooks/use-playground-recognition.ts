@@ -28,6 +28,8 @@ import {
   getActivePresetVisionId,
 } from '@/services/activePresetBridge';
 import { t, useI18n } from '@/i18n';
+import { fetchBidConfig } from '@/services/bidApi';
+import { formatBidLawFirmNames } from '@/utils/bidMode';
 import { STORAGE_KEYS } from '@/constants/storage-keys';
 import { getScopedStorageItem, setScopedStorageItem } from '@/lib/storage';
 import { useAuth } from '@/features/auth/auth-context';
@@ -146,6 +148,13 @@ export function usePlaygroundRecognition() {
   const [replacementMode, setReplacementMode] = useState<'structured' | 'smart' | 'mask'>(
     'structured',
   );
+  const [imageRedactionMethod, setImageRedactionMethod] = useState<
+    'blackout' | 'mosaic' | 'blur'
+  >('blackout');
+  const [corefEnabled, setCorefEnabled] = useState(true);
+  const [bidMode, setBidMode] = useState(false);
+  const [bidLawFirmNamesText, setBidLawFirmNamesTextState] = useState('');
+  const bidNamesTouchedRef = useRef(false);
   // 成品水印文案（W2-1）：只作用于最终执行输出，预览不加
   const [watermarkText, setWatermarkText] = useState('');
   const [playgroundPresets, setPlaygroundPresets] = useState<RecognitionPreset[]>([]);
@@ -264,6 +273,44 @@ export function usePlaygroundRecognition() {
     },
     [pipelines, updateOcrHasTypes, updateVisualFeatureTypes],
   );
+
+  const updateBidLawFirmNamesText = useCallback((value: string) => {
+    bidNamesTouchedRef.current = true;
+    setBidLawFirmNamesTextState(value);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchBidConfig()
+      .then((cfg) => {
+        if (cancelled || bidNamesTouchedRef.current) return;
+        setBidLawFirmNamesTextState(formatBidLawFirmNames(cfg.law_firm_names));
+      })
+      .catch(() => {
+        /* keep empty on failure */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ownerKey]);
+
+  const applyBidRecognitionDefaults = useCallback(() => {
+    // 投标模式正文页整页遮盖：识别只需产出 OCR 文本与坐标用于定位乙方律所名称，
+    // 用默认识别项即可，避免全选 60+ 类型拖慢识别并降低召回。
+    setSelectedTypes(buildDefaultTextTypeIds(entityTypes));
+    updateOcrHasTypes(buildDefaultPipelineTypeIds(pipelines, 'ocr_has'));
+    updateVisualFeatureTypes(buildDefaultPipelineTypeIds(pipelines, 'visual_features'));
+    clearPlaygroundTextPresetTracking();
+    clearPlaygroundVisionPresetTracking();
+  }, [
+    clearPlaygroundTextPresetTracking,
+    clearPlaygroundVisionPresetTracking,
+    entityTypes,
+    pipelines,
+    setSelectedTypes,
+    updateOcrHasTypes,
+    updateVisualFeatureTypes,
+  ]);
 
   const selectPlaygroundTextPresetById = useCallback(
     (id: string) => {
@@ -609,6 +656,15 @@ export function usePlaygroundRecognition() {
     setTypeTab,
     replacementMode,
     setReplacementMode,
+    imageRedactionMethod,
+    setImageRedactionMethod,
+    corefEnabled,
+    setCorefEnabled,
+    bidMode,
+    setBidMode,
+    bidLawFirmNamesText,
+    setBidLawFirmNamesText: updateBidLawFirmNamesText,
+    applyBidRecognitionDefaults,
     watermarkText,
     setWatermarkText,
     textPresetsPg,

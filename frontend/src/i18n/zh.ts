@@ -155,7 +155,7 @@ const zhBase: Record<string, string> = {
 
   'onboarding.skip': '跳过引导',
   'onboarding.start': '开始使用',
-  'onboarding.step1.title': '欢迎使用匿名化处理助手',
+  'onboarding.step1.title': '欢迎使用非结构化数据处理中台',
   'onboarding.step2.title': '先从单个文件开始',
   'onboarding.step2.desc': '上传一个 Word、PDF、扫描件或图片，先建立清晰的处理基线。',
   'onboarding.step5.desc': '单文件效果确认后，再创建混合文件批量任务，用同一套标准处理整批文件。',
@@ -389,7 +389,7 @@ const zhBase: Record<string, string> = {
   'system.error.apiKeyCreate': '密钥创建失败',
   'system.error.apiKeyRevoke': '密钥吊销失败',
 
-  'sidebar.subtitle': '匿名化数据基础设施',
+  'sidebar.subtitle': '数据治理与脱敏基础设施',
 
   'jobDetail.progressTotal': '共 {n} 项',
   'jobDetail.progressRedacted': '已匿名化 {n}',
@@ -436,15 +436,14 @@ const zhBase: Record<string, string> = {
   'batchWizard.step1.imageRedactionMode': '图像打码方式',
   'batchWizard.step1.imageMethodMosaic': '马赛克',
   'batchWizard.step1.imageMethodBlur': '模糊',
-  'batchWizard.step1.imageMethodFill': '纯色遮挡',
+  'batchWizard.step1.imageMethodBlackout': '涂黑',
+  'batchWizard.step1.imageMethodBlackoutHint':
+    '用纯黑块完全盖住选区，不可逆，适合需要彻底、整洁遮挡的交付场景。',
   'batchWizard.step1.imageMethodMosaicHint':
     '适合证件照、签章和局部区域，既保留版式也能快速隐藏细节。',
   'batchWizard.step1.imageMethodBlurHint':
     '适合想保留大致轮廓的场景，强度越高，细节越不容易被辨认。',
-  'batchWizard.step1.imageMethodFillHint': '直接用纯色盖住选区，适合必须完全遮挡的交付场景。',
   'batchWizard.step1.imageStrengthLabel': '遮挡强度',
-  'batchWizard.step1.imageFillColorLabel': '遮挡颜色',
-  'batchWizard.step1.previewSwatch': '颜色预览',
   'batchWizard.step1.textMethodStructured': '清晰标签',
   'batchWizard.step1.textMethodSmart': '自然替换',
   'batchWizard.step1.textMethodMask': '直接掩码',
@@ -457,7 +456,6 @@ const zhBase: Record<string, string> = {
   'batchWizard.step1.currentTextMethod': '文字打码：',
   'batchWizard.step1.currentImageMethod': '图片打码：',
   'batchWizard.step1.currentImageStrength': '强度：',
-  'batchWizard.step1.currentImageColor': '颜色：',
   'batchWizard.step1.textSummary': '文本识别项',
   'batchWizard.step1.imageSummary': '图像识别项',
   'batchWizard.step1.viewSelection': '查看详情',
@@ -480,11 +478,29 @@ const zhBase: Record<string, string> = {
     '已保存的配置清单加载失败。推荐混合清单仍可使用；如需选择保存过的清单，请先重试。',
   'batchWizard.step1.retryPresets': '重试清单',
   'batchWizard.step1.retryPresetsLoading': '重试中...',
+  'batchWizard.step1.corefEnabled': '指代消解',
+  'batchWizard.step1.corefEnabledDesc':
+    '同一实体（含简称/全称）合并为同一组并复用同一替换名；文本识别链路生效',
+  'batchWizard.step1.bidTitle': '投标模式规则',
+  'batchWizard.step1.bidDesc':
+    '本批次按投标模式处理合同 PDF：全量识别全部敏感项，并按以下规则自动裁剪与放行。',
+  'batchWizard.step1.bidRuleCover': 'PDF 第 1 页（封面）在成品中直接删除',
+  'batchWizard.step1.bidRuleCard': '末页识别为「监督评价卡」时直接删除，无需脱敏',
+  'batchWizard.step1.bidRuleAllTypes':
+    '被框选的敏感项全部打码（使用默认识别项，召回更稳）',
+  'batchWizard.step1.bidRuleKeepFirm':
+    '乙方律所名称相关的框自动豁免（全称/简称，含 XHY 等品牌简称）；签署页里乙方角色（如乙方1）旁的名称与公章也一并保留',
+  'batchWizard.step1.bidFirmNamesLabel': '乙方律所名称',
+  'batchWizard.step1.bidFirmNamesPlaceholder':
+    '每行一个，例如：\n北京某星云达（广州）律师事务所\nXHY某星云达',
+  'batchWizard.step1.bidFirmNamesCount': '已配置 {count} 个名称',
+  'batchWizard.step1.bidFirmNamesRequired': '请至少填写一个乙方律所名称后才能继续',
   'batchWizard.step2.dropHint': '拖放多个文件，或点击选择',
   'batchWizard.step2.dropHintSmart':
     '支持 Word (.docx)、文本 (.txt)、PDF、图片 (.jpg .png)，系统自动识别文件类型',
   'batchWizard.step2.dropHintImage': '支持图片 (.jpg .png) 和扫描件 PDF',
   'batchWizard.step2.dropHintText': '支持 Word (.docx .doc) 和 PDF 文档',
+  'batchWizard.step2.dropHintBid': '拖入或点击上传 PDF 合同（支持文本型与扫描件）',
   'batchWizard.step2.jobLinked': '当前任务工单',
   'batchWizard.step2.uploadQueue': '上传队列',
   'batchWizard.step2.queueCount': '当前共 {count} 个文件',
@@ -503,6 +519,7 @@ const zhBase: Record<string, string> = {
     '这看起来是扫描图片。请使用混合文件批量入口，让系统自动选择合适的识别方式。',
   'batchWizard.step2.rejectModeMismatchImage':
     '这看起来是可编辑文档。请使用混合文件批量入口，让系统自动选择合适的识别方式。',
+  'batchWizard.step2.rejectModeMismatchBid': '投标模式仅支持 PDF 合同文件。',
   'batchWizard.step2.rejectGeneric': '文件未被接收。',
   'batchWizard.step2.duplicateSkipped': '该文件已在当前批次中，已跳过重复上传。',
   'batchWizard.step2.uploadFailed': '上传失败。',
@@ -724,7 +741,7 @@ const zhBase: Record<string, string> = {
 
 const zhOverrides: Record<string, string> = {
   'common.download': '下载',
-  'sidebar.productName': '匿名化处理助手',
+  'sidebar.productName': '非结构化数据处理中台',
   'nav.start': '开始处理',
   'nav.start.sub': '选择下一步',
   'nav.playground': '处理单个文件',
@@ -793,6 +810,14 @@ const zhOverrides: Record<string, string> = {
   'batchHub.mode.smart.desc': '日常批量的默认入口，适合同一批次包含文档、扫描件、PDF 和图片。',
   'batchHub.mode.smart.tag1': '混合文件',
   'batchHub.mode.smart.summaryValue': '一条队列，一套复核流程',
+  'batchHub.mode.bid.title': '投标模式',
+  'batchHub.mode.bid.desc':
+    '适用于投标合同：自动删除封面页与末页监督评价卡，非乙方律所（含名称/盖章）的框选敏感项全部打码。',
+  'batchHub.mode.bid.tag1': '合同 PDF',
+  'batchHub.mode.bid.tag2': '删封面/评价卡',
+  'batchHub.mode.bid.tag3': '保留乙方律所',
+  'batchHub.mode.bid.summaryValue': '投标合同专用脱敏流程',
+  'batchHub.mode.bid.note': '投标合同专用',
   'jobs.filters.kicker': '操作',
   'jobs.filters.title': '任务控制台',
   'jobs.filters.desc': '把队列进度、复核积压和已完成任务放在一个地方查看。',
@@ -867,12 +892,6 @@ const zhOverrides: Record<string, string> = {
     '这会删除所有上传文件、匿名化产物、处理历史和全部任务记录，包括草稿和运行中的任务。此操作不可恢复。',
   'history.unnamedContent': '未命名内容',
   'entityGroup.other': '其他',
-  'playground.upload.kicker': '单文件开始',
-  'playground.upload.title': '上传一个文件',
-  'playground.upload.desc':
-    '先选择配置清单，定义本次要识别哪些东西，再开始识别；复核结果后再导出。',
-  'playground.upload.standards': '文档 · PDF · 扫描件 · 图片',
-  'playground.upload.configDesc': '选择这个文件的配置清单；保存后的清单可以在下方复用。',
   'playground.upload.offlineHint':
     '当前后端未连接，这里展示的是界面预览数据，方便继续检查文本、图像配置和整体排版。',
   'playground.upload.checkingHint': '正在检测本地服务状态；检测完成前仍可先选择文件。',
@@ -885,9 +904,8 @@ const zhOverrides: Record<string, string> = {
   'playground.upload.modelOfflineAction':
     '先运行 npm run doctor，再启动 npm run dev:models 或重启上面列出的服务。',
   'playground.dropHere': '把文件拖到这里上传',
-  'playground.supportedFormats':
-    '支持 .doc、.docx、.txt、.md、.html、.pdf、.jpg、.png、.webp、.tif 等格式',
-  'playground.clickToUpload': '或点击选择文件',
+  'playground.supportedFormats': '支持 Word、PDF、文本、图片与扫描件',
+  'playground.clickToUpload': '选择文件',
   'playground.upload.rejectInvalidType': '{filename} 暂不支持。请选择 Word、文本、PDF 或图片文件。',
   'playground.upload.rejectTooLarge': '{filename} 超过 {max}，请选择更小的文件。',
   'playground.upload.rejectTooMany': '一次只能上传一个文件。',
@@ -899,6 +917,7 @@ const zhOverrides: Record<string, string> = {
   'playground.imageTextRange': '文本视觉',
   'playground.visualRegionRange': '图像视觉',
   'playground.selected': '已选',
+  'playground.presetSave': '另存为',
   'playground.textPresetLabel': '文本配置清单',
   'playground.saveAsTextPreset': '保存文本清单',
   'playground.visionPresetLabel': '图像配置清单',
@@ -945,6 +964,19 @@ const zhOverrides: Record<string, string> = {
   'playground.startRedact': '开始匿名化',
   'playground.recommended': '推荐',
   'playground.redactMode': '匿名化方式',
+  'playground.imageRedactMode': '图片打码方式',
+  'playground.corefGroup': '指代组 {n}',
+  'playground.corefEnabled': '指代消解',
+  'playground.corefEnabledDesc':
+    '同一实体（含简称/全称）合并为同一组并复用同一替换名；文本识别生效，调整后需重新识别',
+  'playground.bidMode': '投标模式',
+  'playground.bidModeDesc':
+    '自动删除封面页与末页监督评价卡；除乙方律所名称与盖章外，被框选的敏感项全部打码',
+  'playground.bidLawFirmPlaceholder': '乙方律所名称，每行一个（全称及简称）',
+  'playground.bidModeHint':
+    '投标模式使用默认识别项（召回更稳）；若刚开启或有调整，请点「重新识别」后再脱敏。',
+  'playground.bidPagesDeleted': '投标模式：已删除第 {pages} 页',
+  'playground.bidPagesDeletedRemain': '，成品共 {count} 页',
   'playground.noResultsTitle': '当前没有可匿名化的结果',
   'playground.noResultsDescText': '可以重新识别、调整文本识别项，或在正文中选中文本手动添加标注。',
   'playground.noResultsDescImage': '可以重新识别、调整图像识别项，或直接在预览图上手动画框。',
@@ -1238,16 +1270,16 @@ Object.assign(zhOverrides, {
 });
 
 Object.assign(zhOverrides, {
-  'auth.login.title': '登录',
-  'auth.login.description': '输入访问密码后进入当前应用。',
-  'auth.login.submit': '进入系统',
-  'auth.login.hint': '当前部署已开启登录保护。',
-  'auth.remember': '记住我',
-  'auth.remember.hint': '关闭浏览器后仍保持登录，凭证过期前自动进入系统（不保存密码）。',
-  'auth.setup.title': '设置访问密码',
-  'auth.setup.description': '这是首次启用登录，请先设置管理员密码。',
-  'auth.setup.submit': '创建密码',
-  'auth.setup.hint': '建议使用包含大小写字母、数字和特殊字符的强密码。',
+  'auth.login.title': '欢迎回来',
+  'auth.login.description': '登录您的工作台账号',
+  'auth.login.submit': '登录',
+  'auth.login.hint': '本地私有化部署 · 数据全程不离开当前环境',
+  'auth.remember': '记住登录状态',
+  'auth.remember.hint': '',
+  'auth.setup.title': '初始化管理员',
+  'auth.setup.description': '首次部署，请设置管理员账号与密码',
+  'auth.setup.submit': '完成初始化',
+  'auth.setup.hint': '建议使用包含大小写字母、数字和符号的强密码',
   'auth.username': '用户名',
   'auth.username.placeholder': '请输入用户名',
   'auth.password': '密码',
@@ -1315,7 +1347,7 @@ Object.assign(zhOverrides, {
 Object.assign(zhOverrides, {
   'nav.start': '开始',
   'nav.start.sub': '选择处理路径',
-  'nav.playground': '单次处理',
+  'nav.playground': '处理单个文件',
   'nav.playground.sub': '先跑一个文件',
   'nav.batch': '批量处理',
   'nav.batch.sub': '混合文件队列',
@@ -1489,7 +1521,7 @@ Object.assign(zhOverrides, {
   'settings.redaction.presetName.industry_finance_audit_sharing': '金融行业',
   'settings.redaction.presetName.industry_gov_document_release': '政务行业',
   'playground.group.semantic': '文本语义识别',
-  'playground.customFallbackEmpty': '默认无需配置。新增自定义兜底项后，会立即显示在这里。',
+  'playground.customFallbackEmpty': '暂无自定义兜底项',
   'playground.visionPipelineEmpty': '当前管道暂无可选识别项。新增配置后会显示在这里。',
   'settings.redaction.regexEmptyInline': '默认无需配置。新增自定义兜底项后，会立即显示在这里。',
   'settings.redaction.pipelineEmptyInline': '当前管道暂无可选识别项。新增配置后会显示在这里。',
@@ -1625,11 +1657,11 @@ Object.assign(zhOverrides, {
 });
 
 Object.assign(zhOverrides, {
-  'auth.register.title': '注册普通用户',
-  'auth.register.description': '创建一个普通用户账号，登录后只看到自己的数据。',
-  'auth.register.submit': '注册并登录',
-  'auth.register.hint': '新注册账号默认为普通用户，管理员功能只对 super_admin 开放。',
-  'auth.login.switchToRegister': '注册普通用户',
+  'auth.register.title': '创建账号',
+  'auth.register.description': '填写账号信息即可进入工作台',
+  'auth.register.submit': '创建账号',
+  'auth.register.hint': '本地私有化部署 · 数据全程不离开当前环境',
+  'auth.login.switchToRegister': '立即注册',
   'auth.register.switchToLogin': '返回登录',
 });
 
@@ -2138,6 +2170,7 @@ Object.assign(zhOverrides, {
   'structured.delivery.list.description': '只选择已复核的数据集；待复核表先回到策略页确认。',
   'structured.delivery.list.searchPlaceholder': '搜索数据集、表名、schema 或连接',
   'structured.delivery.list.summary': '共 {total} 个数据集，可交付 {deliverable} 个，已选 {selected} 个',
+  'structured.delivery.list.counts': '可交付 {deliverable}/{total} · 已选 {selected}',
   'structured.delivery.list.summaryFiltered': '，筛选 {filtered} 个，可交付 {deliverable} 个',
   'structured.delivery.list.summaryPage': '，当前页 {count} 个',
   'structured.delivery.list.selectFiltered': '全选筛选结果',
@@ -2161,11 +2194,46 @@ Object.assign(zhOverrides, {
   // system-settings.tsx
 
   // entity-type-dialog.tsx
+  'settings.entityType.corefEnabled': '指代消解',
+  'settings.entityType.corefEnabledDesc':
+    '同一实体（含简称/全称）在全文中合并为一组，并复用同一个替换名',
+  'settings.bidTab': '投标模式',
+  'settings.bidMode.title': '投标模式全局配置',
+  'settings.bidMode.desc':
+    '维护乙方律所默认名称；在单文件工作台或批量流程开启投标模式时自动带出，并可在当次覆盖。',
+  'settings.bidMode.ruleCover': 'PDF 第 1 页（封面）在成品中直接删除',
+  'settings.bidMode.ruleCard': '最后一页含「监督评价卡」等字样时直接删除，无需脱敏',
+  'settings.bidMode.ruleFirm':
+    '被框选的敏感项全部打码；乙方律所名称（含简称）及签署页里对应乙方角色的盖章自动豁免保留',
+  'settings.bidMode.firmNamesLabel': '乙方律所名称',
+  'settings.bidMode.firmNamesPlaceholder':
+    '每行一个，例如：\n北京某星云达（广州）律师事务所\nXHY某星云达',
+  'settings.bidMode.firmNamesHint':
+    '支持全称与常用简称；匹配时忽略空格与标点，并会跟随指代消解识别同一实体的别名。',
+  'settings.bidMode.saved': '投标模式配置已保存',
+  'settings.bidMode.saveFailed': '保存投标模式配置失败',
 
   // vision-model-dialog.tsx
 
   // entity-type-list.tsx
   'settings.entityList.systemManaged': '系统配置',
+  'settings.entityList.custom': '自定义',
+  'settings.entityList.searchPlaceholder': '筛选名称、标识或说明…',
+  'settings.entityList.colName': '识别项',
+  'settings.entityList.colSource': '来源',
+  'settings.entityList.colRule': '说明',
+  'settings.entityList.colCoref': '指代消解',
+  'settings.entityList.colConfig': '检测配置',
+  'settings.entityList.colActions': '操作',
+  'settings.entityList.filterAll': '全部',
+  'settings.entityList.emptyFiltered': '没有匹配的识别项',
+  'settings.entityList.clearFilter': '清除筛选',
+  'settings.entityList.systemReadonlyHint': '系统内置项不可直接编辑或删除',
+  'settings.entityList.summary': '共 {count} 项',
+  'settings.entityList.summaryFiltered': '显示 {visible} / 共 {total} 项',
+  'settings.entityList.rulesCount': '{count} 条规则',
+  'settings.entityList.samplesCount': '{count} 个示例',
+  'settings.entityList.hasNegative': '含反向排除',
 });
 
 export const zh: Record<string, string> = {

@@ -312,6 +312,25 @@ export function useEntityTypes() {
     [fetchEntityTypes],
   );
 
+  const setTypeCoref = useCallback(
+    async (id: string, corefEnabled: boolean) => {
+      const res = await authFetch(`/api/v1/custom-types/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ coref_enabled: corefEnabled }),
+      });
+      if (res.ok) {
+        await fetchEntityTypes();
+        window.dispatchEvent(new CustomEvent('entity-types-changed'));
+        return true;
+      }
+      const d = await res.json().catch(() => ({}));
+      showToast((d as { detail?: string }).detail || t('settings.saveFailed'), 'error');
+      return false;
+    },
+    [fetchEntityTypes],
+  );
+
   const resetToDefault = useCallback(async () => {
     const res = await authFetch('/api/v1/custom-types/reset', { method: 'POST' });
     if (res.ok) {
@@ -456,6 +475,7 @@ export function useEntityTypes() {
     createType,
     updateType,
     deleteType,
+    setTypeCoref,
     resetToDefault,
     createPipelineType,
     updatePipelineType,

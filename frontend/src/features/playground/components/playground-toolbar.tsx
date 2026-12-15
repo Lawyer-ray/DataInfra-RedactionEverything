@@ -23,31 +23,31 @@ export const PlaygroundToolbar: FC<PlaygroundToolbarProps> = memo(
 
     return (
       <div
-        className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-background/80 px-4 py-2.5 backdrop-blur-xl"
+        className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border bg-background px-4"
         data-testid="playground-toolbar"
       >
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-2xl border border-border/70 bg-muted/60 text-foreground">
-            <FileText className="size-4" />
-          </div>
-          <div className="min-w-0">
-            <h3 className="truncate text-sm font-semibold tracking-[-0.01em] text-foreground">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <FileText className="size-4 shrink-0 text-muted-foreground" />
+          <div className="flex min-w-0 items-baseline gap-2.5">
+            <h3 className="truncate text-[13px] font-semibold tracking-[-0.015em] text-foreground">
               {filename || t('playground.title')}
             </h3>
-            <p className="truncate text-xs text-muted-foreground">{hintText}</p>
+            <p className="hidden truncate text-[11.5px] text-muted-foreground xl:block">
+              {hintText}
+            </p>
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1 rounded-2xl border border-border/70 bg-[var(--surface-control)] p-1 shadow-[var(--shadow-control)]">
+        <div className="flex shrink-0 items-center gap-1">
           {isImageMode && onPopout && (
             <Button
               variant="outline"
               size="sm"
               onClick={onPopout}
-              className="h-8 whitespace-nowrap rounded-xl border-0 bg-transparent px-3 text-xs shadow-none"
+              className="h-7 whitespace-nowrap px-2.5 text-xs"
               data-testid="playground-popout-btn"
             >
-              <ArrowUpRight data-icon="inline-start" />
+              <ArrowUpRight className="size-3.5" />
               {t('playground.popout')}
             </Button>
           )}
@@ -59,10 +59,10 @@ export const PlaygroundToolbar: FC<PlaygroundToolbarProps> = memo(
             disabled={!canUndo}
             title={t('playground.undo')}
             data-testid="playground-undo-btn"
-            className="h-8 whitespace-nowrap rounded-xl px-3 text-xs"
+            className="h-7 whitespace-nowrap px-2 text-xs"
           >
-            <Undo2 data-icon="inline-start" />
-            {t('playground.undo')}
+            <Undo2 className="size-3.5" />
+            <span className="hidden sm:inline">{t('playground.undo')}</span>
           </Button>
 
           <Button
@@ -72,20 +72,22 @@ export const PlaygroundToolbar: FC<PlaygroundToolbarProps> = memo(
             disabled={!canRedo}
             title={t('playground.redo')}
             data-testid="playground-redo-btn"
-            className="h-8 whitespace-nowrap rounded-xl px-3 text-xs"
+            className="h-7 whitespace-nowrap px-2 text-xs"
           >
-            <Redo2 data-icon="inline-start" />
-            {t('playground.redo')}
+            <Redo2 className="size-3.5" />
+            <span className="hidden sm:inline">{t('playground.redo')}</span>
           </Button>
+
+          <span className="mx-1 h-3.5 w-px bg-border" aria-hidden="true" />
 
           <Button
             variant="ghost"
             size="sm"
             onClick={onReset}
-            className="h-8 whitespace-nowrap rounded-xl px-3 text-xs text-muted-foreground"
+            className="h-7 whitespace-nowrap px-2 text-xs text-muted-foreground hover:text-foreground"
             data-testid="playground-reset-btn"
           >
-            <RotateCcw data-icon="inline-start" />
+            <RotateCcw className="size-3.5" />
             {t('playground.reupload')}
           </Button>
         </div>

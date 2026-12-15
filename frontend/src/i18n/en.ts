@@ -158,7 +158,7 @@ const enBase: Record<string, string> = {
 
   'onboarding.skip': 'Skip',
   'onboarding.start': 'Get Started',
-  'onboarding.step1.title': 'Welcome to Redaction Assistant',
+  'onboarding.step1.title': 'Welcome to Unstructured Data Hub',
   'onboarding.step2.title': 'Start With One File',
   'onboarding.step2.desc':
     'Upload a Word, PDF, scan, or image file first. This gives you a clear baseline before creating a batch job.',
@@ -455,7 +455,7 @@ const enBase: Record<string, string> = {
   'system.error.apiKeyCreate': 'Failed to create the API key.',
   'system.error.apiKeyRevoke': 'Failed to revoke the API key.',
 
-  'sidebar.subtitle': 'Anonymization Data Infrastructure',
+  'sidebar.subtitle': 'Data Governance & Redaction',
 
   'jobDetail.progressTotal': '{n} items total',
   'jobDetail.progressRedacted': '{n} redacted',
@@ -509,16 +509,14 @@ const enBase: Record<string, string> = {
   'batchWizard.step1.imageRedactionMode': 'Image redaction method',
   'batchWizard.step1.imageMethodMosaic': 'Mosaic',
   'batchWizard.step1.imageMethodBlur': 'Blur',
-  'batchWizard.step1.imageMethodFill': 'Solid fill',
+  'batchWizard.step1.imageMethodBlackout': 'Blackout',
+  'batchWizard.step1.imageMethodBlackoutHint':
+    'Covers the selected region with a solid black block. Irreversible and best when the area must be fully hidden with a clean look.',
   'batchWizard.step1.imageMethodMosaicHint':
     'Best for stamps, QR codes, faces, and small areas when you want to keep the page layout readable.',
   'batchWizard.step1.imageMethodBlurHint':
     'Good when you want to keep rough shapes while making details unreadable. Higher strength means stronger protection.',
-  'batchWizard.step1.imageMethodFillHint':
-    'Covers the selected region with a solid color. Best when the area must be fully hidden.',
   'batchWizard.step1.imageStrengthLabel': 'Mask strength',
-  'batchWizard.step1.imageFillColorLabel': 'Fill color',
-  'batchWizard.step1.previewSwatch': 'Preview',
   'batchWizard.step1.textMethodStructured': 'Clear labels',
   'batchWizard.step1.textMethodSmart': 'Natural replacements',
   'batchWizard.step1.textMethodMask': 'Simple masks',
@@ -532,7 +530,6 @@ const enBase: Record<string, string> = {
   'batchWizard.step1.currentTextMethod': 'Text redaction: ',
   'batchWizard.step1.currentImageMethod': 'Image redaction: ',
   'batchWizard.step1.currentImageStrength': 'Strength: ',
-  'batchWizard.step1.currentImageColor': 'Color: ',
   'batchWizard.step1.textSummary': 'Text Recognition Items',
   'batchWizard.step1.imageSummary': 'Image Recognition Items',
   'batchWizard.step1.viewSelection': 'View details',
@@ -557,11 +554,30 @@ const enBase: Record<string, string> = {
     'Saved recognition lists could not be loaded. The recommended mixed list is still available; retry before choosing a saved list.',
   'batchWizard.step1.retryPresets': 'Retry lists',
   'batchWizard.step1.retryPresetsLoading': 'Retrying...',
+  'batchWizard.step1.corefEnabled': 'Coreference',
+  'batchWizard.step1.corefEnabledDesc':
+    'Merge mentions and aliases (e.g. short/full org names) of the same entity into one group so the whole document reuses the same replacement (text recognition)',
+  'batchWizard.step1.bidTitle': 'Bid mode rules',
+  'batchWizard.step1.bidDesc':
+    'This batch handles contract PDFs in bid mode: run full recognition and apply the crop/exemption rules automatically.',
+  'batchWizard.step1.bidRuleCover': 'Delete page 1 (cover) from the output PDF',
+  'batchWizard.step1.bidRuleCard':
+    'Delete the last page when it reads as a supervision evaluation card (no redaction needed)',
+  'batchWizard.step1.bidRuleAllTypes':
+    'All boxed sensitive items are redacted (default recognition items are used for better recall)',
+  'batchWizard.step1.bidRuleKeepFirm':
+    'Party B law firm name boxes are exempted (incl. brand short forms such as XHY); the name and seal in that party\'s signing block (e.g. 乙方1) are kept too',
+  'batchWizard.step1.bidFirmNamesLabel': 'Party B law firm names',
+  'batchWizard.step1.bidFirmNamesPlaceholder':
+    'One per line, e.g.\nBeijing XHY Xingyun Da (Guangzhou) Law Firm\nXHY',
+  'batchWizard.step1.bidFirmNamesCount': '{count} name(s) configured',
+  'batchWizard.step1.bidFirmNamesRequired': 'Add at least one law firm name to continue',
   'batchWizard.step2.dropHint': 'Drop files here, or click to select',
   'batchWizard.step2.dropHintSmart':
     'Supports Word (.docx), text (.txt), PDF, images (.jpg .png), auto-detects file type',
   'batchWizard.step2.dropHintImage': 'Supports images (.jpg .png) and scanned PDFs',
   'batchWizard.step2.dropHintText': 'Supports Word (.docx .doc) and PDF documents',
+  'batchWizard.step2.dropHintBid': 'Drop or select contract PDFs (text or scanned)',
   'batchWizard.step2.jobLinked': 'Current job',
   'batchWizard.step2.uploadQueue': 'Upload Queue',
   'batchWizard.step2.queueCount': '{count} files in the queue',
@@ -580,6 +596,7 @@ const enBase: Record<string, string> = {
     'This looks like a scanned image. Use the mixed-file batch entry so the system can choose the right recognition path.',
   'batchWizard.step2.rejectModeMismatchImage':
     'This looks like an editable document. Use the mixed-file batch entry so the system can choose the right recognition path.',
+  'batchWizard.step2.rejectModeMismatchBid': 'Bid mode only accepts contract PDF files.',
   'batchWizard.step2.rejectGeneric': 'The file could not be accepted.',
   'batchWizard.step2.duplicateSkipped':
     'This file is already in the current batch, so the duplicate upload was skipped.',
@@ -800,7 +817,7 @@ const enBase: Record<string, string> = {
 
 const enOverrides: Record<string, string> = {
   'common.download': 'Download',
-  'sidebar.productName': 'Redaction Assistant',
+  'sidebar.productName': 'Unstructured Data Hub',
   'nav.playground': 'Process One File',
   'nav.playground.sub': 'Confirm results first',
   'nav.batch': 'Process Many Files',
@@ -873,6 +890,14 @@ const enOverrides: Record<string, string> = {
     'Default path for real batches with documents, scans, PDFs, and images together.',
   'batchHub.mode.smart.tag1': 'Mixed files',
   'batchHub.mode.smart.summaryValue': 'One queue and one review path',
+  'batchHub.mode.bid.title': 'Bid mode',
+  'batchHub.mode.bid.desc':
+    'For bidding contracts: drop the cover and supervision-card pages and redact all boxed sensitive items except the Party B law firm (name and seal).',
+  'batchHub.mode.bid.tag1': 'Contract PDF',
+  'batchHub.mode.bid.tag2': 'Drop cover/card',
+  'batchHub.mode.bid.tag3': 'Keep Party B firm',
+  'batchHub.mode.bid.summaryValue': 'Dedicated bid-contract redaction flow',
+  'batchHub.mode.bid.note': 'For bidding contracts',
   'jobs.filters.kicker': 'Operations',
   'jobs.filters.title': 'Jobs Console',
   'jobs.filters.desc': 'Keep queue progress, review backlog, and completed runs in one place.',
@@ -948,13 +973,6 @@ const enOverrides: Record<string, string> = {
     'This removes all uploaded files, redacted outputs, processing history, and every job record, including drafts and running jobs. This cannot be undone.',
   'history.unnamedContent': 'Unnamed content',
   'entityGroup.other': 'Other',
-  'playground.upload.kicker': 'Single-file start',
-  'playground.upload.title': 'Upload one file',
-  'playground.upload.desc':
-    'Choose a recognition list that defines what to find, then start recognition. Review results before export.',
-  'playground.upload.standards': 'Documents · PDFs · scans · images',
-  'playground.upload.configDesc':
-    'Choose the recognition list for this file. Saved lists are available below.',
   'playground.upload.offlineHint':
     'The backend is offline. Preview data is shown here so you can keep checking text items, image items, and the overall layout.',
   'playground.upload.checkingHint':
@@ -970,9 +988,8 @@ const enOverrides: Record<string, string> = {
   'playground.upload.modelOfflineAction':
     'Run npm run doctor, then start npm run dev:models or restart the listed services.',
   'playground.dropHere': 'Drop a file here to upload',
-  'playground.supportedFormats':
-    'Supports .doc, .docx, .txt, .md, .html, .pdf, .jpg, .png, .webp, .tif, and more',
-  'playground.clickToUpload': 'Or click to choose a file',
+  'playground.supportedFormats': 'Word, PDF, text, images, and scans',
+  'playground.clickToUpload': 'Choose a file',
   'playground.upload.rejectInvalidType':
     '{filename} is not supported. Choose a Word, text, PDF, or image file.',
   'playground.upload.rejectTooLarge': '{filename} is larger than {max}. Choose a smaller file.',
@@ -985,6 +1002,7 @@ const enOverrides: Record<string, string> = {
   'playground.imageTextRange': 'Text vision',
   'playground.visualRegionRange': 'Image vision',
   'playground.selected': 'selected',
+  'playground.presetSave': 'Save as',
   'playground.textPresetLabel': 'Text recognition list',
   'playground.saveAsTextPreset': 'Save text list',
   'playground.visionPresetLabel': 'Image recognition list',
@@ -1037,6 +1055,19 @@ const enOverrides: Record<string, string> = {
   'playground.startRedact': 'Start redaction',
   'playground.recommended': 'Recommended',
   'playground.redactMode': 'Redaction style',
+  'playground.imageRedactMode': 'Image redaction style',
+  'playground.corefGroup': 'Coref group {n}',
+  'playground.corefEnabled': 'Coreference',
+  'playground.corefEnabledDesc':
+    'Merge mentions and aliases (e.g. short/full org names) of the same entity into one group and reuse the same replacement (text recognition; re-run recognition after changing)',
+  'playground.bidMode': 'Bid mode',
+  'playground.bidModeDesc':
+    'Drop the cover and supervision-card pages; redact all boxed sensitive items except the Party B law firm name and seal',
+  'playground.bidLawFirmPlaceholder': 'Party B law firm names, one per line (full and short)',
+  'playground.bidModeHint':
+    'Bid mode uses default recognition items for better recall; re-run recognition after enabling or adjusting.',
+  'playground.bidPagesDeleted': 'Bid mode: removed page(s) {pages}',
+  'playground.bidPagesDeletedRemain': ', {count} page(s) remain',
   'playground.noResultsTitle': 'No redaction-ready results',
   'playground.noResultsDescText':
     'Run recognition again, adjust text recognition items, or select text in the document to add a manual annotation.',
@@ -1295,19 +1326,16 @@ const enOverrides: Record<string, string> = {
     'A preview export file is ready so you can inspect the download entry and status states.',
   'batchWizard.previewJobLabel': 'Preview task',
 
-  'auth.login.title': 'Sign in',
-  'auth.login.description': 'Enter the access password to open this workspace.',
+  'auth.login.title': 'Welcome back',
+  'auth.login.description': 'Sign in to your workspace account',
   'auth.login.submit': 'Sign in',
-  'auth.login.hint': 'Authentication is enabled for this deployment.',
+  'auth.login.hint': 'Private on-premise deployment · Zero external data transfer',
   'auth.remember': 'Keep me signed in',
-  'auth.remember.hint':
-    'Stay signed in after closing the browser until the session expires (your password is never stored).',
-  'auth.setup.title': 'Create access password',
-  'auth.setup.description':
-    'This deployment is protected. Set the first admin password to continue.',
-  'auth.setup.submit': 'Create password',
-  'auth.setup.hint':
-    'Use a strong password with uppercase, lowercase, number, and special character.',
+  'auth.remember.hint': '',
+  'auth.setup.title': 'Initialize workspace',
+  'auth.setup.description': 'Set up your administrator credentials to get started',
+  'auth.setup.submit': 'Complete setup',
+  'auth.setup.hint': 'Use a strong password with letters, numbers, and symbols',
   'auth.username': 'Username',
   'auth.username.placeholder': 'Enter username',
   'auth.password': 'Password',
@@ -1367,7 +1395,7 @@ const enOverrides: Record<string, string> = {
 Object.assign(enOverrides, {
   'nav.start': 'Start',
   'nav.start.sub': 'Choose a path',
-  'nav.playground': 'Single File',
+  'nav.playground': 'Process One File',
   'nav.playground.sub': 'Run one file first',
   'nav.batch': 'Batch',
   'nav.batch.sub': 'Mixed-file queue',
@@ -1475,8 +1503,7 @@ Object.assign(enOverrides, {
   'settings.pipelineDescription.image': 'GLM-4.6V detects fixed visual elements.',
   'playground.group.regex': 'Custom fallback',
   'playground.group.semantic': 'HaS text recognition',
-  'playground.customFallbackEmpty':
-    'No default setup is needed. Custom fallback items will appear here as soon as you add them.',
+  'playground.customFallbackEmpty': 'No custom fallback items yet',
   'playground.visionPipelineEmpty':
     'This pipeline has no selectable items yet. New configuration items will appear here.',
   'settings.redaction.regexEmptyInline':
@@ -1656,12 +1683,12 @@ Object.assign(enOverrides, {
 });
 
 Object.assign(enOverrides, {
-  'auth.register.title': 'Create user account',
-  'auth.register.description': 'Register a normal user account for an isolated workspace.',
+  'auth.register.title': 'Create an account',
+  'auth.register.description': 'Enter your details to start using the workspace',
   'auth.register.submit': 'Create account',
-  'auth.register.hint': 'New accounts are normal users. Admin functions stay available only to super admins.',
-  'auth.login.switchToRegister': 'Create a normal user account',
-  'auth.register.switchToLogin': 'Back to sign in',
+  'auth.register.hint': 'Private on-premise deployment · Zero external data transfer',
+  'auth.login.switchToRegister': 'Sign up',
+  'auth.register.switchToLogin': 'Sign in',
 });
 
 // Logic-layer strings extracted from hardcoded Chinese (keys mirror zh.ts).
@@ -2170,6 +2197,7 @@ Object.assign(enOverrides, {
     'Only reviewed datasets can be selected; confirm pending tables on the policy page first.',
   'structured.delivery.list.searchPlaceholder': 'Search datasets, tables, schemas, or connections',
   'structured.delivery.list.summary': '{total} datasets, {deliverable} deliverable, {selected} selected',
+  'structured.delivery.list.counts': 'Deliverable {deliverable}/{total} · Selected {selected}',
   'structured.delivery.list.summaryFiltered': ', {filtered} filtered, {deliverable} deliverable',
   'structured.delivery.list.summaryPage': ', {count} on this page',
   'structured.delivery.list.selectFiltered': 'Select all filtered',
@@ -2193,11 +2221,47 @@ Object.assign(enOverrides, {
   // system-settings.tsx
 
   // entity-type-dialog.tsx
+  'settings.entityType.corefEnabled': 'Coreference',
+  'settings.entityType.corefEnabledDesc':
+    'Merge mentions and aliases (e.g. short/full org names) of the same entity into one group so the whole document reuses the same replacement',
+  'settings.bidTab': 'Bid mode',
+  'settings.bidMode.title': 'Bid mode defaults',
+  'settings.bidMode.desc':
+    'Default Party B law firm names. They are prefilled when bid mode is enabled in the single-file workbench or batch flow, and can be overridden per run.',
+  'settings.bidMode.ruleCover': 'Delete page 1 (cover) from the output PDF',
+  'settings.bidMode.ruleCard':
+    'Delete the last page when it reads as a supervision evaluation card',
+  'settings.bidMode.ruleFirm':
+    'All boxed sensitive items are redacted; Party B law firm names (incl. short names) and the matching party\'s signing-block seal are exempted',
+  'settings.bidMode.firmNamesLabel': 'Party B law firm names',
+  'settings.bidMode.firmNamesPlaceholder':
+    'One per line, e.g.\nBeijing XHY Xingyun Da (Guangzhou) Law Firm\nXHY',
+  'settings.bidMode.firmNamesHint':
+    'Use full names and common short names; spaces/punctuation are ignored and coreference aliases are followed.',
+  'settings.bidMode.saved': 'Bid mode settings saved',
+  'settings.bidMode.saveFailed': 'Failed to save bid mode settings',
 
   // vision-model-dialog.tsx
 
   // entity-type-list.tsx
-  'settings.entityList.systemManaged': 'System managed',
+  'settings.entityList.systemManaged': 'System',
+  'settings.entityList.custom': 'Custom',
+  'settings.entityList.searchPlaceholder': 'Filter by name, ID or description…',
+  'settings.entityList.colName': 'Item',
+  'settings.entityList.colSource': 'Source',
+  'settings.entityList.colRule': 'Description',
+  'settings.entityList.colCoref': 'Coreference',
+  'settings.entityList.colConfig': 'Detection',
+  'settings.entityList.colActions': 'Actions',
+  'settings.entityList.filterAll': 'All',
+  'settings.entityList.emptyFiltered': 'No matching recognition items',
+  'settings.entityList.clearFilter': 'Clear filter',
+  'settings.entityList.systemReadonlyHint': 'Built-in items cannot be edited or deleted',
+  'settings.entityList.summary': '{count} items',
+  'settings.entityList.summaryFiltered': 'Showing {visible} of {total}',
+  'settings.entityList.rulesCount': '{count} rules',
+  'settings.entityList.samplesCount': '{count} samples',
+  'settings.entityList.hasNegative': 'Neg. prompt',
 });
 
 export const en: Record<string, string> = {

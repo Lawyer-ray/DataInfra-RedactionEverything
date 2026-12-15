@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { useT } from '@/i18n';
 import { authFetch } from '@/services/api-client';
 import { localizeErrorMessage } from '@/utils/localizeError';
+import { RecognitionModePanel } from './recognition-mode-panel';
 import { PanelHeading, parseJson } from './shared';
 
 interface ConcurrencySettings {
@@ -67,34 +68,37 @@ export function AdminRuntimePanel() {
   }
 
   return (
-    <section className="surface-subtle max-w-2xl space-y-4 p-4" data-testid="admin-runtime-panel">
-      <PanelHeading title="运行配置" description="控制后台批量任务并发，不需要重启模型服务。" />
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
-      <div className="space-y-2">
-        <Label htmlFor="job-concurrency">{t('settings.runtime.jobConcurrency')}</Label>
-        <div className="flex max-w-xs items-center gap-2">
-          <Input
-            id="job-concurrency"
-            type="number"
-            min={settings?.min_job_concurrency ?? 1}
-            max={settings?.max_job_concurrency ?? 16}
-            value={value}
-            onChange={(event) => setValue(event.target.value)}
-          />
-          <Button type="button" disabled={saving} onClick={() => void save()}>
-            {saving ? t('settings.saving') : t('settings.save')}
-          </Button>
+    <div className="space-y-4">
+      <RecognitionModePanel />
+      <section className="surface-subtle max-w-2xl space-y-4 p-4" data-testid="admin-runtime-panel">
+        <PanelHeading title="运行配置" description="控制后台批量任务并发，不需要重启模型服务。" />
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        <div className="space-y-2">
+          <Label htmlFor="job-concurrency">{t('settings.runtime.jobConcurrency')}</Label>
+          <div className="flex max-w-xs items-center gap-2">
+            <Input
+              id="job-concurrency"
+              type="number"
+              min={settings?.min_job_concurrency ?? 1}
+              max={settings?.max_job_concurrency ?? 16}
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+            />
+            <Button type="button" disabled={saving} onClick={() => void save()}>
+              {saving ? t('settings.saving') : t('settings.save')}
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t('settings.runtime.jobConcurrencyHint')
+              .replace('{current}', String(settings?.job_concurrency ?? 3))
+              .replace('{default}', String(settings?.default_job_concurrency ?? 3))}
+          </p>
         </div>
-        <p className="text-xs text-muted-foreground">
-          {t('settings.runtime.jobConcurrencyHint')
-            .replace('{current}', String(settings?.job_concurrency ?? 3))
-            .replace('{default}', String(settings?.default_job_concurrency ?? 3))}
-        </p>
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { showToast } from '@/components/Toast';
 import { t } from '@/i18n';
+import { parseBidLawFirmNames } from '@/utils/bidMode';
 import { useServiceHealth, type ServicesHealth } from '@/hooks/use-service-health';
 import { authFetch, downloadFile } from '@/services/api-client';
 import type { VersionHistoryEntry } from '@/types';
@@ -51,6 +52,8 @@ export function usePlayground() {
   const [versionHistory, setVersionHistory] = useState<VersionHistoryEntry[]>([]);
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
   const [redactedCount, setRedactedCount] = useState(0);
+  const [bidDeletedPages, setBidDeletedPages] = useState<number[]>([]);
+  const [bidOutputPageCount, setBidOutputPageCount] = useState<number | null>(null);
   const [entityMap, setEntityMap] = useState<Record<string, string>>({});
   const [redactionVersion, setRedactionVersion] = useState(0);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
@@ -104,6 +107,7 @@ export function usePlayground() {
     latestOcrHasTypesRef,
     latestVisualFeatureTypesRef,
     latestSelectedTypesRef,
+    corefEnabled: recognition.corefEnabled,
     resetEntityHistory: entityCtx.entityHistory.reset,
     resetImageHistory: () => imageCtx.imageHistory.reset(),
     setEntities: entityCtx.setEntities,
@@ -115,11 +119,24 @@ export function usePlayground() {
     },
   });
 
+  const [imagePreviewMode, setImagePreviewMode] = useState<'edit' | 'masked'>('edit');
+  const bidKeepNames = useMemo(
+    () => parseBidLawFirmNames(recognition.bidLawFirmNamesText),
+    [recognition.bidLawFirmNamesText],
+  );
   const imageCtx = usePlaygroundImage({
     fileInfo: fileCtx.fileInfo,
     redactionVersion,
     showRedactedPreview: fileCtx.stage === 'result',
+    previewRedacted: fileCtx.stage === 'preview' && imagePreviewMode === 'masked',
+    imageRedactionMethod: recognition.imageRedactionMethod,
+    bidMode: recognition.bidMode,
+    bidKeepNames,
   });
+
+  useEffect(() => {
+    if (fileCtx.stage !== 'preview') setImagePreviewMode('edit');
+  }, [fileCtx.stage]);
 
   const { setTypeTab } = recognition;
   useEffect(() => {
@@ -182,6 +199,8 @@ export function usePlayground() {
     setCurrentPage(1);
     setEntityMap({});
     setRedactedCount(0);
+    setBidDeletedPages([]);
+    setBidOutputPageCount(null);
     setRedactionVersion(0);
     setRedactionReport(null);
     setReportOpen(false);
@@ -244,6 +263,7 @@ export function usePlayground() {
         fileCtx.fileInfo.file_id,
         recognition.selectedOcrHasTypes,
         recognition.selectedVisualFeatureTypes,
+        recognition.corefEnabled,
         fileCtx.setIsLoading,
         fileCtx.setLoadingMessage,
       );
@@ -251,6 +271,7 @@ export function usePlayground() {
       await handleRerunNerText(
         fileCtx.fileInfo.file_id,
         recognition.selectedTypesRef.current,
+        recognition.corefEnabled,
         fileCtx.setIsLoading,
         fileCtx.setLoadingMessage,
       );
@@ -264,6 +285,7 @@ export function usePlayground() {
     getRecognitionBlocker,
     handleRerunNerImage,
     handleRerunNerText,
+    recognition.corefEnabled,
     recognition.selectedOcrHasTypes,
     recognition.selectedTypesRef,
     recognition.selectedVisualFeatureTypes,
@@ -317,6 +339,9 @@ export function usePlayground() {
             replacement_mode: recognition.replacementMode,
             entity_types: [],
             custom_replacements: {},
+            image_redaction_method: recognition.imageRedactionMethod,
+            bid_mode: recognition.bidMode,
+            bid_keep_names: bidKeepNames,
             watermark_text: recognition.watermarkText.trim() || undefined,
           },
         }),
@@ -332,6 +357,25 @@ export function usePlayground() {
       setRedactedCount(completedCount);
       setRedactionVersion((version) => version + 1);
       fileCtx.setStage('result');
+
+      const deletedPages = Array.isArray(result.deleted_pages) ? result.deleted_pages : [];
+      setBidDeletedPages(deletedPages);
+      setBidOutputPageCount(
+        typeof result.output_page_count === 'number' ? result.output_page_count : null,
+      );
+      if (deletedPages.length > 0) {
+        const remain =
+          typeof result.output_page_count === 'number'
+            ? t('playground.bidPagesDeletedRemain').replace(
+                '{count}',
+                String(result.output_page_count),
+              )
+            : '';
+        showToast(
+          t('playground.bidPagesDeleted').replace('{pages}', deletedPages.join('、')) + remain,
+          'info',
+        );
+      }
 
       latestFileIdRef.current = fileId;
       const asyncResultEpoch = asyncResultEpochRef.current + 1;
@@ -391,9 +435,12 @@ export function usePlayground() {
     }
   }, [
     canApplyAsyncResult,
+    bidKeepNames,
     entityCtx.entities,
     fileCtx,
     imageCtx.boundingBoxes,
+    recognition.bidMode,
+    recognition.imageRedactionMethod,
     recognition.replacementMode,
   ]);
 
@@ -448,6 +495,8 @@ export function usePlayground() {
     fileCtx.setContent('');
     entityCtx.setEntities([]);
     setRedactedCount(0);
+    setBidDeletedPages([]);
+    setBidOutputPageCount(null);
     setEntityMap({});
     setRedactionVersion(0);
     setRedactionReport(null);
@@ -508,6 +557,8 @@ export function usePlayground() {
     recognitionIssue: fileCtx.recognitionIssue,
     entityMap,
     redactedCount,
+    bidDeletedPages,
+    bidOutputPageCount,
     redactionReport,
     reportOpen,
     setReportOpen,
@@ -537,6 +588,8 @@ export function usePlayground() {
     imageUrl: imageCtx.imageUrl,
     redactedImageUrl: imageCtx.redactedImageUrl,
     redactedImageError: imageCtx.redactedImageError,
+    imagePreviewMode,
+    setImagePreviewMode,
     currentPage: imageCtx.currentPage,
     setCurrentPage: imageCtx.setCurrentPage,
     totalPages: imageCtx.totalPages,

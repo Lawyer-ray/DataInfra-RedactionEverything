@@ -21,6 +21,8 @@ export interface PlaygroundDataContextValue {
   recognitionIssue: PlaygroundContextValue['recognitionIssue'];
   entityMap: PlaygroundContextValue['entityMap'];
   redactedCount: PlaygroundContextValue['redactedCount'];
+  bidDeletedPages: PlaygroundContextValue['bidDeletedPages'];
+  bidOutputPageCount: PlaygroundContextValue['bidOutputPageCount'];
   redactionReport: PlaygroundContextValue['redactionReport'];
   reportOpen: PlaygroundContextValue['reportOpen'];
   resetConfirmOpen: PlaygroundContextValue['resetConfirmOpen'];
@@ -34,6 +36,7 @@ export interface PlaygroundDataContextValue {
   imageUrl: PlaygroundContextValue['imageUrl'];
   redactedImageUrl: PlaygroundContextValue['redactedImageUrl'];
   redactedImageError: PlaygroundContextValue['redactedImageError'];
+  imagePreviewMode: PlaygroundContextValue['imagePreviewMode'];
   currentPage: PlaygroundContextValue['currentPage'];
   totalPages: PlaygroundContextValue['totalPages'];
   recognition: PlaygroundContextValue['recognition'];
@@ -62,6 +65,7 @@ export interface PlaygroundActionsContextValue {
   handleDownload: PlaygroundContextValue['handleDownload'];
   mergeVisibleBoxes: PlaygroundContextValue['mergeVisibleBoxes'];
   setCurrentPage: PlaygroundContextValue['setCurrentPage'];
+  setImagePreviewMode: PlaygroundContextValue['setImagePreviewMode'];
   openPopout: PlaygroundContextValue['openPopout'];
 }
 
@@ -98,6 +102,8 @@ export const PlaygroundProvider: FC<{ children: ReactNode }> = ({ children }) =>
       recognitionIssue: ctx.recognitionIssue,
       entityMap: ctx.entityMap,
       redactedCount: ctx.redactedCount,
+      bidDeletedPages: ctx.bidDeletedPages,
+      bidOutputPageCount: ctx.bidOutputPageCount,
       redactionReport: ctx.redactionReport,
       reportOpen: ctx.reportOpen,
       resetConfirmOpen: ctx.resetConfirmOpen,
@@ -111,6 +117,7 @@ export const PlaygroundProvider: FC<{ children: ReactNode }> = ({ children }) =>
       imageUrl: ctx.imageUrl,
       redactedImageUrl: ctx.redactedImageUrl,
       redactedImageError: ctx.redactedImageError,
+      imagePreviewMode: ctx.imagePreviewMode,
       currentPage: ctx.currentPage,
       totalPages: ctx.totalPages,
       recognition: ctx.recognition,
@@ -130,6 +137,8 @@ export const PlaygroundProvider: FC<{ children: ReactNode }> = ({ children }) =>
       ctx.recognitionIssue,
       ctx.entityMap,
       ctx.redactedCount,
+      ctx.bidDeletedPages,
+      ctx.bidOutputPageCount,
       ctx.redactionReport,
       ctx.reportOpen,
       ctx.resetConfirmOpen,
@@ -143,6 +152,7 @@ export const PlaygroundProvider: FC<{ children: ReactNode }> = ({ children }) =>
       ctx.imageUrl,
       ctx.redactedImageUrl,
       ctx.redactedImageError,
+      ctx.imagePreviewMode,
       ctx.currentPage,
       ctx.totalPages,
       ctx.recognition,
@@ -173,6 +183,7 @@ export const PlaygroundProvider: FC<{ children: ReactNode }> = ({ children }) =>
       handleDownload: ctx.handleDownload,
       mergeVisibleBoxes: ctx.mergeVisibleBoxes,
       setCurrentPage: ctx.setCurrentPage,
+      setImagePreviewMode: ctx.setImagePreviewMode,
       openPopout: ctx.openPopout,
     }),
     [
@@ -197,6 +208,7 @@ export const PlaygroundProvider: FC<{ children: ReactNode }> = ({ children }) =>
       ctx.handleDownload,
       ctx.mergeVisibleBoxes,
       ctx.setCurrentPage,
+      ctx.setImagePreviewMode,
       ctx.openPopout,
     ],
   );

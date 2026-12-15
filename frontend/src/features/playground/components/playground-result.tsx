@@ -27,6 +27,8 @@ export interface PlaygroundResultProps {
   entities: Entity[];
   entityMap: Record<string, string>;
   redactedCount: number;
+  bidDeletedPages?: number[];
+  bidOutputPageCount?: number | null;
   redactionReport: Record<string, unknown> | null;
   reportOpen: boolean;
   setReportOpen: Dispatch<SetStateAction<boolean>>;
@@ -54,6 +56,8 @@ export const PlaygroundResult: FC<PlaygroundResultProps> = ({
   entities,
   entityMap,
   redactedCount,
+  bidDeletedPages,
+  bidOutputPageCount,
   redactionReport,
   reportOpen,
   setReportOpen,
@@ -281,6 +285,23 @@ export const PlaygroundResult: FC<PlaygroundResultProps> = ({
           open={reportOpen}
           onToggle={() => setReportOpen((open) => !open)}
         />
+      )}
+
+      {bidDeletedPages && bidDeletedPages.length > 0 && (
+        <div
+          className="mx-3 mb-2 flex shrink-0 items-center gap-2 rounded-xl border border-border/70 bg-muted/35 px-3 py-1.5 text-xs text-muted-foreground sm:mx-4"
+          data-testid="playground-bid-pages-notice"
+        >
+          <span>
+            {t('playground.bidPagesDeleted').replace('{pages}', bidDeletedPages.join('、'))}
+            {typeof bidOutputPageCount === 'number'
+              ? t('playground.bidPagesDeletedRemain').replace(
+                  '{count}',
+                  String(bidOutputPageCount),
+                )
+              : ''}
+          </span>
+        </div>
       )}
 
       <div className="mx-3 flex shrink-0 gap-1 rounded-t-[20px] border border-border/60 border-b-0 bg-background px-2 pt-2 md:hidden">

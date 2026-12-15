@@ -135,22 +135,20 @@ export function StructuredDatabase() {
 
   return (
     <StructuredFrame
-      eyebrow={t('structured.database.eyebrow')}
       title={t('structured.database.title')}
       description={t('structured.database.description')}
       notices={notice}
       actions={
         <Button variant="outline" size="sm" onClick={() => void connectionsState.refresh()}>
-          <RefreshCw className="size-4" />
+          <RefreshCw className="size-3.5" />
           {t('structured.database.refreshConnections')}
         </Button>
       }
     >
-      <section className="grid gap-3 xl:grid-cols-[minmax(23rem,0.78fr)_minmax(0,1.22fr)]">
+      <section className="grid items-start gap-4 xl:grid-cols-[minmax(300px,360px)_minmax(0,1fr)]">
         <DatabaseConnectionCard
           payload={payload}
           connections={connectionsState.connections}
-          activeConnection={activeConnection}
           activeConnectionId={activeConnectionId}
           busy={notice.busy}
           onPayloadChange={setPayload}
@@ -158,13 +156,12 @@ export function StructuredDatabase() {
           onTest={() => void handleTestConnection()}
           onSave={() => void handleSaveConnection()}
           onDeleteConnection={handleDeleteConnection}
-          onDiscover={() => void handleDiscover()}
         />
         <DiscoveredTablesCard
           datasets={discoveryDatasets}
           selected={selected}
           mode={discoveryMode}
-          activeConnectionId={activeConnectionId}
+          activeConnection={activeConnection}
           hasActiveConnection={Boolean(activeConnectionId)}
           busy={notice.busy}
           onToggle={(key) => setSelected(toggleSet(selected, key))}
@@ -172,6 +169,7 @@ export function StructuredDatabase() {
           onSelectKeys={(keys) => setSelected(new Set([...selected, ...keys]))}
           onClear={() => setSelected(new Set())}
           onRegister={() => void handleRegister()}
+          onDiscover={() => void handleDiscover()}
         />
       </section>
       <ConfirmDialog

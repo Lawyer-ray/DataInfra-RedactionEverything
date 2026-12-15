@@ -29,6 +29,14 @@ from app.models.schemas import (
     RedactionResult,
     VisionResult,
 )
+from app.services.bid_mode import (
+    bid_carve_boxes_around_kept,
+    clean_bid_keep_names,
+    collect_bid_keep_coref_ids,
+    is_bid_exempt_entity,
+    serialize_ocr_blocks_rects,
+)
+from app.services.ocr_coref import compute_ocr_box_coref
 from app.services.redaction.image_redactor import prepare_image_redaction
 from app.services.redactor import Redactor, build_preview_entity_map
 from app.services.vision_service import VisionService
@@ -156,6 +164,32 @@ def _boxes_from_page(raw_boxes: Any, page: int) -> list[BoundingBox]:
     ]
 
 
+def _refresh_box_coref(
+    info: dict[str, Any],
+    page: int,
+    current_boxes: list[BoundingBox] | None,
+    type_configs: list[Any] | None,
+    coref_enabled: bool | None,
+) -> list[BoundingBox]:
+    """Recompute OCR box coreference across all stored pages and persist it."""
+    raw_map = info.get("bounding_boxes")
+    by_page: dict[int, list[BoundingBox]] = {}
+    if isinstance(raw_map, dict):
+        for raw_key, raw_boxes in raw_map.items():
+            try:
+                page_no = int(raw_key)
+            except (TypeError, ValueError):
+                continue
+            boxes = _boxes_from_page(raw_boxes, page_no)
+            if boxes:
+                by_page[page_no] = boxes
+    if current_boxes is not None:
+        by_page[int(page)] = list(current_boxes)
+    compute_ocr_box_coref(by_page, type_configs, coref_enabled)
+    info["bounding_boxes"] = by_page
+    return by_page.get(int(page), [])
+
+
 # ---------------------------------------------------------------------------
 # Redaction execution
 # ---------------------------------------------------------------------------
@@ -197,6 +231,9 @@ async def execute_redaction(request: RedactionRequest) -> RedactionResult:
             info["redacted_count"] = int(result.get("redacted_count", 0))
             info["bounding_boxes"] = _group_boxes_by_page(request.bounding_boxes)
             info["entities"] = to_jsonable(request.entities)
+            info["deleted_pages"] = list(result.get("deleted_pages") or [])
+            if result.get("output_page_count") is not None:
+                info["output_page_count"] = result.get("output_page_count")
             # 版本历史追踪
             version_entry = {
                 "version": len(info.get("redaction_history", [])) + 1,
@@ -205,6 +242,7 @@ async def execute_redaction(request: RedactionRequest) -> RedactionResult:
                 "redacted_count": selected_item_count,
                 "replacement_count": result["redacted_count"],
                 "entity_map": result.get("entity_map", {}),
+                "deleted_pages": list(result.get("deleted_pages") or []),
                 "mode": request.config.replacement_mode.value if hasattr(request.config.replacement_mode, 'value') else str(request.config.replacement_mode),
                 "created_at": datetime.now(UTC).isoformat(),
             }
@@ -220,6 +258,8 @@ async def execute_redaction(request: RedactionRequest) -> RedactionResult:
         entity_map=result.get("entity_map", {}),
         download_url=f"/api/v1/files/{file_id}/download?redacted=true",
         output_path=result.get("output_path"),
+        deleted_pages=list(result.get("deleted_pages") or []),
+        output_page_count=result.get("output_page_count"),
     )
 
     # Prometheus metrics
@@ -238,7 +278,18 @@ async def execute_redaction(request: RedactionRequest) -> RedactionResult:
 
 def preview_entity_map(entities: list, config: RedactionConfig) -> PreviewEntityMapResponse:
     """Build preview entity_map without writing files."""
-    em = build_preview_entity_map(entities, config)
+    filtered = entities
+    if getattr(config, "bid_mode", False):
+        keep_names = clean_bid_keep_names(getattr(config, "bid_keep_names", None))
+        if keep_names:
+            keep_coref_ids = collect_bid_keep_coref_ids(entities, keep_names)
+            filtered = [
+                entity
+                for entity in entities
+                if getattr(entity, "selected", True) is not False
+                and not is_bid_exempt_entity(entity, keep_names, keep_coref_ids)
+            ]
+    em = build_preview_entity_map(filtered, config)
     return PreviewEntityMapResponse(entity_map=em)
 
 
@@ -259,6 +310,10 @@ async def preview_image(
     if not isinstance(file_path, str) or not os.path.isfile(file_path):
         raise ValueError("original file not found")
     vision_service = VisionService()
+    if getattr(config, "bid_mode", False):
+        keep_names = clean_bid_keep_names(getattr(config, "bid_keep_names", None))
+        if keep_names:
+            bounding_boxes = bid_carve_boxes_around_kept(bounding_boxes, keep_names, file_info)
     safe_boxes, image_method, strength, fill_color = prepare_image_redaction(bounding_boxes, config)
     image_bytes = await vision_service.preview_redaction(
         file_path=file_path,
@@ -328,6 +383,7 @@ async def detect_vision(
     include_result_image: bool = True,
     merge_existing: bool = False,
     owner_id: str | None = None,
+    coref_enabled: bool | None = None,
     signature_selected_ocr_has_types: list[str] | None = None,
     signature_selected_visual_feature_types: list[str] | None = None,
 ) -> VisionResult:
@@ -442,6 +498,17 @@ async def detect_vision(
     if not force:
         cached = _cached_vision_result(file_id, page, snapshot, signature, started)
         if cached is not None:
+            try:
+                async with lock:
+                    info = file_store.get(file_id)
+                    if info is not None:
+                        refreshed = _refresh_box_coref(
+                            info, page, None, ocr_has_types, coref_enabled
+                        )
+                        file_store.set(file_id, info)
+                        cached = cached.model_copy(update={"bounding_boxes": refreshed})
+            except Exception:
+                logger.debug("cached vision coref refresh failed", exc_info=True)
             logger.info(
                 "Vision cache hit file=%s page=%d boxes=%d elapsed=%.2fs",
                 file_id[:8],
@@ -465,6 +532,20 @@ async def detect_vision(
         visual_feature_types=effective_visual_feature_types,
         include_result_image=include_result_image,
     )
+    ocr_page_text = ""
+    serialized_ocr_blocks: list[dict[str, Any]] = []
+    try:
+        ocr_blocks = list(getattr(vision_service, "_page_ocr_blocks", None) or [])
+        if ocr_blocks:
+            ocr_page_text = "\n".join(
+                str(getattr(block, "text", "") or "") for block in ocr_blocks
+            ).strip()
+            serialized_ocr_blocks = serialize_ocr_blocks_rects(
+                ocr_blocks,
+                getattr(vision_service, "_page_ocr_size", None),
+            )
+    except Exception:
+        logger.debug("failed to collect OCR page text for page %s", page, exc_info=True)
     warnings = list(getattr(vision_service, "last_warnings", []) or [])
     pipeline_status = dict(getattr(vision_service, "last_pipeline_status", {}) or {})
     duration_ms = dict(getattr(vision_service, "last_duration_ms", {}) or {})
@@ -510,15 +591,23 @@ async def detect_vision(
     async with lock:
         if file_id in file_store:
             info = file_store.get(file_id)
-            if "bounding_boxes" not in info:
-                info["bounding_boxes"] = {}
-            info["bounding_boxes"][page] = bounding_boxes
+            bounding_boxes = _refresh_box_coref(
+                info, page, bounding_boxes, ocr_has_types, coref_enabled
+            )
             if "vision_quality" not in info or not isinstance(info.get("vision_quality"), dict):
                 info["vision_quality"] = {}
             info["vision_quality"][page] = vision_quality
             if "vision_detection_signature" not in info or not isinstance(info.get("vision_detection_signature"), dict):
                 info["vision_detection_signature"] = {}
             info["vision_detection_signature"][page] = signature
+            if ocr_page_text:
+                if not isinstance(info.get("vision_page_texts"), dict):
+                    info["vision_page_texts"] = {}
+                info["vision_page_texts"][int(page)] = ocr_page_text[:20000]
+            if serialized_ocr_blocks:
+                if not isinstance(info.get("vision_page_blocks"), dict):
+                    info["vision_page_blocks"] = {}
+                info["vision_page_blocks"][int(page)] = serialized_ocr_blocks
             file_store.set(file_id, info)
 
     logger.info(

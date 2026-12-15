@@ -36,3 +36,7 @@ class HybridNERRequest(BaseModel):
         default=None,
         description="要识别的实体类型ID列表；None 表示沿用默认启用项，[] 表示本次不识别文本项",
     )
+    coref_enabled: bool | None = Field(
+        default=None,
+        description="本次运行的指代消解开关注释；False=本次全部类型关闭指代，True/None=按实体类型配置",
+    )

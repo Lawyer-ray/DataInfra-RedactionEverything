@@ -33,6 +33,12 @@ from app.api import (
     vision_pipeline,
 )
 from app.api import (
+    bid as bid_api,
+)
+from app.api import (
+    runtime_settings as runtime_settings_api,
+)
+from app.api import (
     license as license_api,
 )
 from app.api import safety as safety_api
@@ -447,6 +453,13 @@ app.include_router(vision_pipeline.router, prefix=settings.API_PREFIX, tags=["�
 app.include_router(model_config.router, prefix=settings.API_PREFIX, tags=["推理模型配置"], dependencies=[Depends(require_super_admin)])
 app.include_router(ner_backend.router, prefix=settings.API_PREFIX, tags=["文本NER后端"], dependencies=[Depends(require_super_admin)])
 app.include_router(presets.router, prefix=settings.API_PREFIX, tags=["识别配置预设"], dependencies=[Depends(require_auth)])
+app.include_router(bid_api.router, prefix=settings.API_PREFIX, tags=["投标模式"], dependencies=[Depends(require_auth)])
+app.include_router(
+    runtime_settings_api.router,
+    prefix=settings.API_PREFIX,
+    tags=["运行配置"],
+    dependencies=[Depends(require_super_admin)],
+)
 app.include_router(jobs.router, prefix=settings.API_PREFIX, tags=["批量任务"], dependencies=[Depends(require_auth)])
 app.include_router(structured.router, prefix=settings.API_PREFIX, tags=["structured"], dependencies=[Depends(require_auth)])
 app.include_router(safety_api.router, prefix=settings.API_PREFIX, tags=["数据安全"], dependencies=[Depends(require_auth)])

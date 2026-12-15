@@ -53,6 +53,8 @@ export interface UsePlaygroundFileOptions {
   latestVisualFeatureTypesRef: React.RefObject<string[]>;
   /** Ref to latest selectedTypes for use in async callbacks */
   latestSelectedTypesRef: React.RefObject<string[]>;
+  /** 本次运行的指代消解开/关 */
+  corefEnabled: boolean;
   /** Reset entity history */
   resetEntityHistory: () => void;
   /** Reset image history */
@@ -268,6 +270,7 @@ export function usePlaygroundFile(options: UsePlaygroundFileOptions) {
             visualFeatureTypes,
             totalPages,
             signal,
+            corefEnabled: opts.corefEnabled,
             label: vLabel,
             setLoadingMessage,
             onPageComplete: ({ pageBoxes }) => {
@@ -286,7 +289,10 @@ export function usePlaygroundFile(options: UsePlaygroundFileOptions) {
           const nerRes = await authFetch(`/api/v1/files/${fileId}/ner/hybrid`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ entity_type_ids: opts.latestSelectedTypesRef.current }),
+            body: JSON.stringify({
+              entity_type_ids: opts.latestSelectedTypesRef.current,
+              coref_enabled: opts.corefEnabled,
+            }),
             signal,
           });
           if (signal.aborted) return;

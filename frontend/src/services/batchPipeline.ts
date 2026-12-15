@@ -54,7 +54,7 @@ export function flattenBoundingBoxesFromStore(raw: unknown): Array<Record<string
   return [];
 }
 
-export type BatchWizardMode = 'text' | 'image' | 'smart';
+export type BatchWizardMode = 'text' | 'image' | 'smart' | 'bid';
 
 const LEGACY_BATCH_WIZARD_KEY = 'batchWizard:config:v1';
 
@@ -69,11 +69,16 @@ export interface BatchWizardPersistedConfig {
   ocrHasTypes: string[];
   visualFeatureTypes: string[];
   replacementMode: 'structured' | 'smart' | 'mask';
-  imageRedactionMethod?: 'mosaic' | 'blur' | 'fill';
+  imageRedactionMethod?: 'mosaic' | 'blur' | 'blackout';
   imageRedactionStrength?: number;
-  imageFillColor?: string;
   /** 成品水印文案（W2-1）；空=不加 */
   watermarkText?: string;
+  /** 投标模式：删除封面/监督评价卡页并豁免乙方律所 */
+  bidMode?: boolean;
+  /** 投标模式乙方律所名称（每行一个，全称及简称） */
+  bidKeepNamesText?: string;
+  /** 本次运行的指代消解开/关（默认开） */
+  corefEnabled?: boolean;
   presetTextId?: string | null;
   presetVisionId?: string | null;
   executionDefault?: 'queue' | 'local';
@@ -121,6 +126,8 @@ export function loadBatchWizardConfig(
         base.presetVisionId ??
         null,
       executionDefault: raw.executionDefault === 'local' ? 'local' : 'queue',
+      bidMode: raw.bidMode === true || mode === 'bid',
+      bidKeepNamesText: typeof raw.bidKeepNamesText === 'string' ? raw.bidKeepNamesText : '',
     };
   } catch {
     return null;

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ReplacementMode } from '@/types';
 import { batchPreviewImage } from '@/services/batchPipeline';
-import { fetchCachedBatchPreviewMap } from './use-batch-wizard-utils';
+import { bidPreviewPayload, fetchCachedBatchPreviewMap } from './use-batch-wizard-utils';
 import { normalizePage } from './use-batch-review-normalize';
 import type { ReviewDataDeps } from './use-batch-review-data';
 
@@ -45,7 +45,7 @@ export function useReviewTextPreviewMap(deps: ReviewTextPreviewMapDeps): void {
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const map = await fetchCachedBatchPreviewMap(reviewEntities, cfg.replacementMode);
+        const map = await fetchCachedBatchPreviewMap(reviewEntities, cfg.replacementMode, cfg);
         if (!controller.signal.aborted) setPreviewEntityMap(map);
       } catch {
         /* ignore aborted */
@@ -62,6 +62,8 @@ export function useReviewTextPreviewMap(deps: ReviewTextPreviewMapDeps): void {
     reviewTextContent,
     reviewLoading,
     cfg.replacementMode,
+    cfg.bidMode,
+    cfg.bidKeepNamesText,
     previewEntityMap,
     isPreviewMode,
     setPreviewEntityMap,
@@ -144,9 +146,9 @@ export function useReviewImagePreview(deps: ReviewImagePreviewDeps): {
               replacement_mode: ReplacementMode.STRUCTURED,
               entity_types: [],
               custom_replacements: {},
-              image_redaction_method: cfg.imageRedactionMethod ?? 'mosaic',
+              image_redaction_method: cfg.imageRedactionMethod ?? 'blackout',
               image_redaction_strength: cfg.imageRedactionStrength ?? 75,
-              image_fill_color: cfg.imageFillColor ?? '#000000',
+              ...bidPreviewPayload(cfg),
             },
           },
           controller.signal,
@@ -173,7 +175,8 @@ export function useReviewImagePreview(deps: ReviewImagePreviewDeps): {
     reviewLoading,
     cfg.imageRedactionMethod,
     cfg.imageRedactionStrength,
-    cfg.imageFillColor,
+    cfg.bidMode,
+    cfg.bidKeepNamesText,
     isPreviewMode,
     setReviewImagePreview,
   ]);

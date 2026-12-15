@@ -255,6 +255,12 @@ def build_redaction_config(job_row: dict[str, Any]) -> RedactionConfig:
         replacement_mode=cfg.get("replacement_mode", "structured"),
         entity_types=cfg.get("entity_type_ids") or [],
         custom_replacements=cfg.get("custom_replacements") or {},
+        bid_mode=bool(cfg.get("bid_mode")),
+        bid_keep_names=[
+            str(name).strip()
+            for name in (cfg.get("bid_keep_names") or [])
+            if str(name).strip()
+        ],
         image_redaction_method=cfg.get("image_redaction_method"),
         image_redaction_strength=cfg.get("image_redaction_strength") or 75,
         image_fill_color=cfg.get("image_fill_color") or "#000000",

@@ -150,7 +150,12 @@ class RecognitionPipelineMixin:
         logger.info("[queue] item=%s parse", task.item_id[:8])
         await parse_file(task.file_id)
 
-    async def _run_ner(self, task: TaskItem, entity_type_ids: list) -> None:
+    async def _run_ner(
+        self,
+        task: TaskItem,
+        entity_type_ids: list,
+        coref_enabled: bool | None = None,
+    ) -> None:
         """Run text recognition."""
         from app.services.file_operations import hybrid_ner
 
@@ -164,7 +169,7 @@ class RecognitionPipelineMixin:
         )
         logger.info("[queue] item=%s NER (%d types)", task.item_id[:8], len(entity_type_ids))
         ner_started = time.perf_counter()
-        await hybrid_ner(task.file_id, entity_type_ids)
+        await hybrid_ner(task.file_id, entity_type_ids, coref_enabled=coref_enabled)
         self._record_item_performance(
             store,
             task.item_id,
@@ -199,6 +204,8 @@ class RecognitionPipelineMixin:
             "selected_visual_feature_types",
         )
         visual_feature_types = configured_visual_types
+        coref_cfg = cfg.get("coref_enabled")
+        vision_coref_enabled = coref_cfg if isinstance(coref_cfg, bool) else None
         pages = int(fi.get("page_count") or 1)
         vision_started = time.perf_counter()
         logger.info(
@@ -327,6 +334,7 @@ class RecognitionPipelineMixin:
                             merge_existing=merge_existing,
                             signature_ocr_has_types=signature_ocr_types,
                             signature_visual_feature_types=signature_visual_feature_types,
+                            coref_enabled=vision_coref_enabled,
                         ),
                         timeout=page_timeout,
                     )
@@ -520,7 +528,9 @@ class RecognitionPipelineMixin:
             await self._run_vision(task, cfg)
         else:
             entity_type_ids = list(cfg.get("entity_type_ids") or [])
-            await self._run_ner(task, entity_type_ids)
+            coref_cfg = cfg.get("coref_enabled")
+            coref_enabled = coref_cfg if isinstance(coref_cfg, bool) else None
+            await self._run_ner(task, entity_type_ids, coref_enabled=coref_enabled)
 
     def _mark_recognition_complete(self, task: TaskItem, job: dict, store: JobStore) -> None:
         """Mark recognition complete and optionally enqueue redaction."""
@@ -690,6 +700,12 @@ class RedactionPipelineMixin:
                 replacement_mode=replacement_mode,
                 entity_types=list(cfg.get("entity_type_ids") or []),
                 custom_replacements=dict(cfg.get("custom_replacements") or {}),
+                bid_mode=bool(cfg.get("bid_mode")),
+                bid_keep_names=[
+                    str(name).strip()
+                    for name in (cfg.get("bid_keep_names") or [])
+                    if str(name).strip()
+                ],
                 image_redaction_method=cfg.get("image_redaction_method"),
                 image_redaction_strength=int(cfg.get("image_redaction_strength") or 75),
                 image_fill_color=str(cfg.get("image_fill_color") or "#000000"),

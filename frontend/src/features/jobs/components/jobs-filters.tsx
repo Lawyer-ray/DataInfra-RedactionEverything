@@ -1,6 +1,6 @@
 ﻿// Copyright 2026 DataInfra-RedactionEverything Contributors
 
-import { RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { RefreshCw, Trash2 } from 'lucide-react';
 import { useT } from '@/i18n';
 import { Button } from '@/components/ui/button';
 
@@ -30,16 +30,12 @@ export function JobsFilters({
   const t = useT();
 
   return (
-    <section className="saas-panel mb-2 grid shrink-0 gap-2.5 rounded-[20px] border-border/70 bg-card/95 p-2.5 shadow-[var(--shadow-control)] xl:grid-cols-[minmax(260px,0.7fr)_minmax(520px,1fr)_auto] xl:items-center 2xl:p-3">
-      <div className="flex min-w-0 flex-col gap-1">
-        <div className="flex min-w-0 flex-nowrap items-center gap-x-2">
-          <span className="saas-kicker inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap !px-2 !py-1">
-            <Sparkles className="size-3.5" />
-            {t('jobs.filters.kicker')}
-          </span>
-          <h2 className="page-title truncate text-base">{t('jobs.filters.title')}</h2>
-        </div>
-        <p className="page-copy truncate text-xs leading-4">{t('jobs.filters.desc')}</p>
+    <section className="mb-3 grid shrink-0 gap-3 rounded-xl border border-border bg-card px-4 py-3 xl:grid-cols-[minmax(240px,0.7fr)_minmax(480px,1fr)_auto] xl:items-center">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <h2 className="truncate text-[15px] font-semibold tracking-[-0.02em] text-foreground">
+          {t('jobs.filters.title')}
+        </h2>
+        <p className="truncate text-xs text-muted-foreground">{t('jobs.filters.desc')}</p>
       </div>
 
       <div className="grid min-w-0 grid-cols-2 gap-1.5 sm:grid-cols-3 xl:grid-cols-5">
@@ -92,17 +88,14 @@ function MetricPill({
   tone?: 'default' | 'alert';
 }) {
   return (
-    <div className="min-w-0 rounded-lg border border-border bg-card/80 px-2 py-1 shadow-[var(--shadow-sm)]">
-      <div className="truncate text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
-        {label}
+    <div className="min-w-0 rounded-lg border border-border bg-secondary/40 px-2.5 py-1.5">
+      <div className="flex items-center justify-between gap-1 text-[10.5px] text-muted-foreground">
+        <span className="truncate">{label}</span>
+        {tone === 'alert' && value > 0 && (
+          <span className="size-1.5 shrink-0 rounded-full bg-[var(--sig-err)]" />
+        )}
       </div>
-      <div
-        className={
-          tone === 'alert'
-            ? 'truncate text-sm font-semibold leading-4 tabular-nums text-[var(--error-foreground)]'
-            : 'truncate text-sm font-semibold leading-4 tabular-nums text-foreground'
-        }
-      >
+      <div className="mt-0.5 truncate font-mono text-sm font-semibold leading-4 text-foreground">
         {value}
       </div>
     </div>

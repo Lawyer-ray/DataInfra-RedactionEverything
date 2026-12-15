@@ -11,11 +11,11 @@ import { useEntityTypes } from './hooks/use-entity-types';
 import { EntityTypeList } from './components/entity-type-list';
 import { EntityTypeDialog } from './components/entity-type-dialog';
 import { PipelineConfigPanel } from './components/pipeline-config';
+import { BidModePanel } from './components/bid-mode-panel';
 
 export function SettingsHub() {
   const t = useT();
-  const panelIntroClass =
-    'surface-subtle flex min-h-10 items-center px-4 py-2.5 text-xs leading-5 text-muted-foreground';
+  const panelIntroClass = 'px-0.5 text-xs leading-5 text-muted-foreground';
   const {
     entityTypes: _entityTypes,
     textTaxonomy,
@@ -28,6 +28,7 @@ export function SettingsHub() {
     createType,
     updateType,
     deleteType,
+    setTypeCoref,
     resetToDefault,
     createPipelineType,
     updatePipelineType,
@@ -139,15 +140,15 @@ export function SettingsHub() {
           )}
 
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
-            <TabsList
-              className="rounded-xl border border-border/70 bg-muted/40 p-1"
-              data-testid="settings-tabs"
-            >
+            <TabsList data-testid="settings-tabs">
               <TabsTrigger value="text" className="whitespace-nowrap" data-testid="tab-text">
                 {t('settings.textRules')}
               </TabsTrigger>
               <TabsTrigger value="vision" className="whitespace-nowrap" data-testid="tab-vision">
                 {t('settings.visionRules')}
+              </TabsTrigger>
+              <TabsTrigger value="bid" className="whitespace-nowrap" data-testid="tab-bid">
+                {t('settings.bidTab')}
               </TabsTrigger>
             </TabsList>
             <div className="control-cluster">
@@ -194,6 +195,9 @@ export function SettingsHub() {
                 variant="llm"
                 onAdd={openAdd}
                 onEdit={openEdit}
+                onToggleCoref={(id, enabled) => {
+                  void setTypeCoref(id, enabled);
+                }}
                 onDelete={(id) =>
                   setConfirmState({
                     title: t('common.delete'),
@@ -212,6 +216,13 @@ export function SettingsHub() {
                 }
               />
             </div>
+          </TabsContent>
+
+          <TabsContent
+            value="bid"
+            className="mt-0 flex min-h-0 flex-1 flex-col gap-3 overflow-auto"
+          >
+            <BidModePanel />
           </TabsContent>
 
           <TabsContent

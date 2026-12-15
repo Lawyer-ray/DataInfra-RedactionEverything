@@ -32,7 +32,6 @@ export interface BatchStep1PresetCardsProps {
   imageMethodLabel: string;
   imageMethodHint: string;
   imageRedactionStrength: number;
-  imageFillColor: string;
   defaultTextSummary: string;
   defaultVisionSummary: string;
   defaultVisionExcludedSummary: string;
@@ -53,7 +52,6 @@ function BatchStep1PresetCardsInner({
   imageMethodLabel,
   imageMethodHint,
   imageRedactionStrength,
-  imageFillColor,
   defaultTextSummary,
   defaultVisionSummary,
   defaultVisionExcludedSummary,
@@ -296,7 +294,7 @@ function BatchStep1PresetCardsInner({
                 <Select
                   disabled={disabled}
                   value={imageRedactionMethod}
-                  onValueChange={(value: 'mosaic' | 'blur' | 'fill') =>
+                  onValueChange={(value: 'blackout' | 'mosaic' | 'blur') =>
                     setCfg((current) => ({ ...current, imageRedactionMethod: value }))
                   }
                 >
@@ -304,51 +302,17 @@ function BatchStep1PresetCardsInner({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="blackout">
+                      {t('batchWizard.step1.imageMethodBlackout')}
+                    </SelectItem>
                     <SelectItem value="mosaic">
                       {t('batchWizard.step1.imageMethodMosaic')}
                     </SelectItem>
                     <SelectItem value="blur">{t('batchWizard.step1.imageMethodBlur')}</SelectItem>
-                    <SelectItem value="fill">{t('batchWizard.step1.imageMethodFill')}</SelectItem>
                   </SelectContent>
                 </Select>
 
-                {imageRedactionMethod === 'fill' ? (
-                  <div className="grid gap-1.5 sm:grid-cols-[minmax(0,1fr)_6rem]">
-                    <div className="space-y-0.5">
-                      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                        {t('batchWizard.step1.imageFillColorLabel')}
-                      </p>
-                      <div className="flex items-center gap-2 rounded-2xl border border-border/70 !bg-white px-2.5 py-1.5">
-                        <input
-                          type="color"
-                          value={imageFillColor}
-                          disabled={disabled}
-                          onChange={(event) =>
-                            setCfg((current) => ({
-                              ...current,
-                              imageFillColor: event.target.value,
-                            }))
-                          }
-                          className="size-6 rounded-md border-0 bg-transparent p-0"
-                          data-testid="image-redaction-color"
-                        />
-                        <span className="text-xs font-medium text-foreground">
-                          {imageFillColor.toUpperCase()}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="space-y-0.5">
-                      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                        {t('batchWizard.step1.previewSwatch')}
-                      </p>
-                      <div
-                        className="h-[2rem] rounded-2xl border border-border/70"
-                        style={{ backgroundColor: imageFillColor }}
-                        aria-hidden
-                      />
-                    </div>
-                  </div>
-                ) : (
+                {imageRedactionMethod === 'blackout' ? null : (
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-3">
                       <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">

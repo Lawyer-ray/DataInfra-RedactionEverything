@@ -90,6 +90,7 @@ class BoundingBox(BaseModel):
     page: int = Field(default=1, description="Page number")
     type: str = Field(..., description="Region type id")
     text: str | None = Field(None, description="Recognized text or label")
+    coref_id: str | None = Field(None, description="Coreference group id")
     selected: bool = Field(default=True, description="Whether selected for redaction")
     confidence: float = Field(default=1.0, description="Detection confidence")
     source: Literal["ocr_has", "visual_features", "manual"] | None = Field(

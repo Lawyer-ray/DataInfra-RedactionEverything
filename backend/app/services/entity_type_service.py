@@ -8,6 +8,7 @@ from __future__ import annotations
 import os as _os
 import re
 import uuid
+from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -26,7 +27,7 @@ class EntityTypeConfig(BaseModel):
     generic_target: str | None = Field(default=None, description="L2 generic target for L3 types")
     entity_type_ids: list[str] = Field(default_factory=list, description="L3 entity types covered by a L2 generic target")
     linkage_groups: list[str] = Field(default_factory=list, description="Coreference/linkage capability groups")
-    coref_enabled: bool = Field(default=False, description="Whether group-based coreference is enabled")
+    coref_enabled: bool = Field(default=True, description="Whether group-based coreference is enabled")
     default_enabled: bool = Field(default=False, description="Whether selected by the generic default")
     description: str | None = Field(None, description="Semantic guidance for model recognition")
     examples: list[str] = Field(default_factory=list, description="Example texts")
@@ -123,6 +124,9 @@ _raw_presets = load_json(_PRESET_JSON_PATH, default={})
 PRESET_ENTITY_TYPES: dict[str, EntityTypeConfig] = {
     k: EntityTypeConfig(**v) for k, v in _raw_presets.items()
 }
+# Built-in definitions are source-controlled; users may only override the
+# coreference switch through the settings UI.
+_PRESET_OVERRIDABLE_FIELDS = {"coref_enabled"}
 
 def is_default_generic_entity_type_id(type_id: str) -> bool:
     """Return whether a type belongs to the broad generic default schema.
@@ -348,7 +352,18 @@ def _load_entity_types(owner_id: str | None = None) -> dict[str, EntityTypeConfi
                 # Built-in definitions are source-controlled. Preserve only the
                 # user's enabled/disabled choice, so corrected regex/LLM/default
                 # boundaries are not kept stale by old runtime snapshots.
-                merged[key] = preset.model_copy(update={"enabled": loaded.enabled if preset.enabled else False})
+                overrides: dict[str, Any] = {
+                    "enabled": loaded.enabled if preset.enabled else False,
+                }
+                # coref_enabled is the one built-in field users can toggle in the
+                # UI; only honor it when the snapshot explicitly stores it so
+                # older snapshots keep the preset default.
+                if isinstance(raw[key], dict) and "coref_enabled" in raw[key]:
+                    overrides["coref_enabled"] = bool(loaded.coref_enabled)
+                    overrides["linkage_groups"] = (
+                        list(preset.linkage_groups) if loaded.coref_enabled else []
+                    )
+                merged[key] = preset.model_copy(update=overrides)
             except Exception:
                 merged[key] = preset
         else:
@@ -516,7 +531,9 @@ def update_type(
         if type_id not in db:
             return None
         if type_id in PRESET_ENTITY_TYPES:
-            raise ValueError("系统默认配置项由预设清单维护，不能在界面中修改")
+            changed_fields = set(request.model_dump(exclude_unset=True))
+            if changed_fields - _PRESET_OVERRIDABLE_FIELDS:
+                raise ValueError("系统默认配置项由预设清单维护，不能在界面中修改")
         if request.data_domain is not None and not str(request.data_domain or "").strip():
             raise ValueError("L1 数据域必填")
         if request.generic_target is not None and not str(request.generic_target or "").strip():
@@ -536,10 +553,16 @@ def update_type(
         update_data["data_domain"] = next_data_domain
         update_data["generic_target"] = next_generic_target
         next_coref_enabled = update_data.get("coref_enabled", existing.coref_enabled)
-        update_data["linkage_groups"] = (
-            infer_linkage_groups(next_data_domain, next_generic_target)
-            if next_coref_enabled else []
-        )
+        if type_id in PRESET_ENTITY_TYPES:
+            preset = PRESET_ENTITY_TYPES[type_id]
+            update_data["linkage_groups"] = (
+                list(preset.linkage_groups) if next_coref_enabled else []
+            )
+        else:
+            update_data["linkage_groups"] = (
+                infer_linkage_groups(next_data_domain, next_generic_target)
+                if next_coref_enabled else []
+            )
         if "name" in update_data or "tag_template" in update_data:
             next_name = update_data.get("name", existing.name)
             update_data["tag_template"] = build_tag_template(next_name)

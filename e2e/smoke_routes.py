@@ -27,10 +27,9 @@ ROUTES = [
 
 def smoke_routes(page) -> None:
     login(page)
-    # Version stamp (sidebar footer) must render on every build.
-    page.wait_for_selector('[data-testid="app-version"]', timeout=15_000)
-    version_text = page.locator('[data-testid="app-version"]').inner_text()
-    print(f"  [ok] version stamp: {version_text}")
+    # Sidebar shell must render before we start walking routes.
+    page.wait_for_selector('[data-testid="sidebar-service-status"]', timeout=15_000)
+    print("  [ok] sidebar rendered")
     failures: list[str] = []
     for route in ROUTES:
         page.goto(f"{BASE_URL}{route}", wait_until="domcontentloaded")

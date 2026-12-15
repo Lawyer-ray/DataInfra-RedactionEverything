@@ -1,7 +1,8 @@
 // Copyright 2026 DataInfra-RedactionEverything Contributors
 
-import { type FC, type ReactNode, useMemo } from 'react';
-import { useT } from '@/i18n';
+import { type FC, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { useI18n, useT } from '@/i18n';
+import { cn } from '@/lib/utils';
 import { getEntityTypeName } from '@/config/entityTypes';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import ImageBBoxEditor from '@/components/ImageBBoxEditor';
@@ -24,8 +25,24 @@ import { buildEntityCoverageMap, buildTextSegments } from '@/utils/textRedaction
 /** Inner component that consumes the playground context. */
 const PlaygroundInner: FC = () => {
   const t = useT();
+  const locale = useI18n((s) => s.locale);
   const ctx = usePlaygroundContext();
   const ui = usePlaygroundUIContext();
+  const [previewMode, setPreviewMode] = useState<'markup' | 'blackout' | 'replace'>('markup');
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (ctx.stage !== 'preview' || ctx.isImageMode) return;
+      const tag = (document.activeElement?.tagName ?? '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (event.key.toLowerCase() === 'b' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault();
+        setPreviewMode((prev) => (prev === 'blackout' ? 'markup' : 'blackout'));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [ctx.isImageMode, ctx.stage]);
 
   const {
     stage,
@@ -35,12 +52,15 @@ const PlaygroundInner: FC = () => {
     isImageMode,
     entities,
     setBoundingBoxes,
+    boundingBoxes,
     visibleBoxes,
     isLoading,
     loadingMessage,
     recognitionIssue,
     entityMap,
     redactedCount,
+    bidDeletedPages,
+    bidOutputPageCount,
     redactionReport,
     reportOpen,
     setReportOpen,
@@ -67,6 +87,8 @@ const PlaygroundInner: FC = () => {
     imageUrl,
     redactedImageUrl,
     redactedImageError,
+    imagePreviewMode,
+    setImagePreviewMode,
     currentPage,
     setCurrentPage,
     totalPages,
@@ -75,6 +97,30 @@ const PlaygroundInner: FC = () => {
     recognition,
     imageHistory,
   } = ctx;
+
+  const corefGroupLabels = useMemo(() => {
+    const counts = new Map<string, number>();
+    const order: string[] = [];
+    const visit = (corefId?: string | null) => {
+      if (!corefId) return;
+      if (!counts.has(corefId)) order.push(corefId);
+      counts.set(corefId, (counts.get(corefId) ?? 0) + 1);
+    };
+    const orderedBoxes = [...boundingBoxes].sort(
+      (a, b) =>
+        Number(a.page || 1) - Number(b.page || 1) || a.y - b.y || a.x - b.x,
+    );
+    orderedBoxes.forEach((box) => visit(box.coref_id));
+    entities.forEach((entity) => visit(entity.coref_id));
+    const labels = new Map<string, string>();
+    let index = 0;
+    for (const corefId of order) {
+      if ((counts.get(corefId) ?? 0) < 2) continue;
+      index += 1;
+      labels.set(corefId, t('playground.corefGroup').replace('{n}', String(index)));
+    }
+    return labels;
+  }, [boundingBoxes, entities, t]);
 
   const { entityTypes } = recognition;
   const visionTypes = useMemo(
@@ -157,17 +203,34 @@ const PlaygroundInner: FC = () => {
             : entity.source === 'manual'
               ? t('playground.sourceManual')
               : t('playground.sourceAi');
+        const isBlackout = previewMode === 'blackout' && entity.selected;
+        const isReplace = previewMode === 'replace' && entity.selected;
+        const displayText = isReplace
+          ? recognition.replacementMode === 'mask'
+            ? `${segment.text.slice(0, 1)}${'*'.repeat(Math.max(segment.text.length - 1, 2))}`
+            : recognition.replacementMode === 'structured'
+              ? `<${typeName}>`
+              : `[${typeName}]`
+          : segment.text;
         return (
           <mark
             key={`coverage-${segment.safeKey}-${segment.matchIdx}-${index}`}
             data-entity-id={entity.id}
             data-entity-occurrence-id={`occ-${segment.safeKey}-${segment.matchIdx}`}
             onClick={(event) => ui.handleEntityClick(entity, event)}
-            style={previewEntityMarkStyle(entity)}
-            className={`inline cursor-pointer rounded-sm px-0.5 py-[1px] transition-all hover:brightness-95 hover:ring-2 hover:ring-offset-1 hover:shadow-sm ${previewEntityHoverRingClass(entity.source)}`}
+            style={isBlackout || isReplace ? undefined : previewEntityMarkStyle(entity)}
+            className={cn(
+              'inline cursor-pointer rounded-[3px] px-1 py-[1px] transition-colors',
+              isBlackout
+                ? 'select-none bg-[var(--redacted-ink)] text-transparent'
+                : isReplace
+                  ? 'border border-border bg-secondary font-mono text-[12.5px] text-foreground'
+                  : `hover:ring-1 hover:ring-foreground/30 ${previewEntityHoverRingClass(entity.source)}`,
+              !entity.selected && 'line-through opacity-45',
+            )}
             title={`${typeName} [${sourceLabel}]`}
           >
-            {segment.text}
+            {displayText}
           </mark>
         );
       });
@@ -195,16 +258,35 @@ const PlaygroundInner: FC = () => {
             ? t('playground.sourceManual')
             : t('playground.sourceAi');
 
+      const isBlackout = previewMode === 'blackout' && entity.selected;
+      const isReplace = previewMode === 'replace' && entity.selected;
+      const rawSlice = previewContent.slice(entity.start, entity.end);
+      const displayText = isReplace
+        ? recognition.replacementMode === 'mask'
+          ? `${rawSlice.slice(0, 1)}${'*'.repeat(Math.max(rawSlice.length - 1, 2))}`
+          : recognition.replacementMode === 'structured'
+            ? `<${typeName}>`
+            : `[${typeName}]`
+        : rawSlice;
+
       segments.push(
         <mark
           key={entity.id}
           data-entity-id={entity.id}
           onClick={(event) => ui.handleEntityClick(entity, event)}
-          style={previewEntityMarkStyle(entity)}
-          className={`inline cursor-pointer rounded-sm px-0.5 py-[1px] transition-all hover:brightness-95 hover:ring-2 hover:ring-offset-1 hover:shadow-sm ${previewEntityHoverRingClass(entity.source)}`}
+          style={isBlackout || isReplace ? undefined : previewEntityMarkStyle(entity)}
+          className={cn(
+            'inline cursor-pointer rounded-[3px] px-1 py-[1px] transition-colors',
+            isBlackout
+              ? 'select-none bg-[var(--redacted-ink)] text-transparent'
+              : isReplace
+                ? 'border border-border bg-secondary font-mono text-[12.5px] text-foreground'
+                : `hover:ring-1 hover:ring-foreground/30 ${previewEntityHoverRingClass(entity.source)}`,
+            !entity.selected && 'line-through opacity-45',
+          )}
           title={`${typeName} [${sourceLabel}]`}
         >
-          {previewContent.slice(entity.start, entity.end)}
+          {displayText}
         </mark>,
       );
 
@@ -227,12 +309,11 @@ const PlaygroundInner: FC = () => {
         <div className="page-shell !max-w-[min(100%,2048px)] !px-3 !py-3 sm:!px-5 sm:!py-4 2xl:!px-8">
           <div className="page-stack gap-3 overflow-hidden">
             <section className="flex flex-none flex-wrap items-end justify-between gap-3">
-              <div className="min-w-0 space-y-1">
-                <span className="saas-kicker">{t('playground.upload.kicker')}</span>
-                <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+              <div className="min-w-0 space-y-0.5">
+                <h1 className="text-[21px] font-semibold leading-tight tracking-[-0.03em] text-foreground">
                   {t('playground.title')}
                 </h1>
-                <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
+                <p className="max-w-3xl text-[13px] text-muted-foreground">
                   {t('page.playground.sub')}
                 </p>
               </div>
@@ -243,9 +324,9 @@ const PlaygroundInner: FC = () => {
       )}
 
       {stage === 'preview' && (
-        <div className="page-shell !max-w-[min(100%,2048px)] !px-3 !py-3 sm:!px-4 sm:!py-4 2xl:!px-6">
-          <div className="grid min-h-0 flex-1 gap-3 overflow-hidden lg:grid-cols-[minmax(0,1fr)_20.75rem] xl:grid-cols-[minmax(0,1fr)_21.5rem]">
-            <div className="saas-panel flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="grid min-h-0 flex-1 overflow-hidden lg:grid-cols-[minmax(0,1fr)_21.5rem]">
+            <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
               <PlaygroundToolbar
                 filename={fileInfo?.filename}
                 isImageMode={isImageMode}
@@ -264,43 +345,111 @@ const PlaygroundInner: FC = () => {
                 ref={ui.contentRef}
                 onMouseUp={ui.handleTextSelect}
                 onKeyUp={ui.handleTextSelect}
-                className="flex min-h-0 flex-1 flex-col overflow-hidden select-text"
+                className="relative flex min-h-0 flex-1 flex-col overflow-hidden select-text"
               >
                 {isImageMode ? (
-                  <div className="flex-1 min-h-0">
-                    {fileInfo && (
-                      <ImageBBoxEditor
-                        imageSrc={imageUrl}
-                        boxes={visibleBoxes}
-                        onBoxesChange={(nextBoxes) =>
-                          setBoundingBoxes(mergeVisibleBoxes(nextBoxes))
-                        }
-                        onBoxesCommit={(previousBoxes, nextBoxes) => {
-                          imageHistory.save(mergeVisibleBoxes(previousBoxes, nextBoxes));
-                          setBoundingBoxes(mergeVisibleBoxes(nextBoxes, previousBoxes));
-                        }}
-                        getTypeConfig={recognition.getVisionTypeConfig}
-                        viewportTopSlot={
-                          totalPages > 1 ? (
-                            <div className="w-full min-w-[320px]">
-                              <PaginationRail
-                                page={currentPage}
-                                pageSize={1}
-                                totalItems={totalPages}
-                                totalPages={totalPages}
-                                compact
-                                onPageChange={(nextPage) => setCurrentPage(nextPage)}
-                              />
-                            </div>
-                          ) : null
-                        }
-                      />
+                  <div className="studio-canvas relative min-h-0 flex-1">
+                    {fileInfo &&
+                      (imagePreviewMode === 'masked' ? (
+                        <ImageBBoxEditor
+                          readOnly
+                          imageSrc={redactedImageUrl || imageUrl}
+                          boxes={[]}
+                          onBoxesChange={() => {}}
+                          getTypeConfig={recognition.getVisionTypeConfig}
+                          viewportTopSlot={
+                            totalPages > 1 ? (
+                              <div className="w-full min-w-[320px]">
+                                <PaginationRail
+                                  page={currentPage}
+                                  pageSize={1}
+                                  totalItems={totalPages}
+                                  totalPages={totalPages}
+                                  compact
+                                  onPageChange={(nextPage) => setCurrentPage(nextPage)}
+                                />
+                              </div>
+                            ) : null
+                          }
+                        />
+                      ) : (
+                        <ImageBBoxEditor
+                          imageSrc={imageUrl}
+                          boxes={visibleBoxes}
+                          onBoxesChange={(nextBoxes) =>
+                            setBoundingBoxes(mergeVisibleBoxes(nextBoxes))
+                          }
+                          onBoxesCommit={(previousBoxes, nextBoxes) => {
+                            imageHistory.save(mergeVisibleBoxes(previousBoxes, nextBoxes));
+                            setBoundingBoxes(mergeVisibleBoxes(nextBoxes, previousBoxes));
+                          }}
+                          getTypeConfig={recognition.getVisionTypeConfig}
+                          viewportTopSlot={
+                            totalPages > 1 ? (
+                              <div className="w-full min-w-[320px]">
+                                <PaginationRail
+                                  page={currentPage}
+                                  pageSize={1}
+                                  totalItems={totalPages}
+                                  totalPages={totalPages}
+                                  compact
+                                  onPageChange={(nextPage) => setCurrentPage(nextPage)}
+                                />
+                              </div>
+                            ) : null
+                          }
+                        />
+                      ))}
+                    {imagePreviewMode === 'masked' && !redactedImageUrl && (
+                      <div className="pointer-events-none absolute inset-x-0 top-4 z-30 flex justify-center px-4">
+                        <span
+                          className={cn(
+                            'rounded-full border bg-background px-3 py-1 text-xs shadow-[var(--shadow-xs)]',
+                            redactedImageError
+                              ? 'border-destructive/40 text-destructive'
+                              : 'border-border text-muted-foreground',
+                          )}
+                        >
+                          {redactedImageError ||
+                            (locale === 'zh' ? '正在生成打码预览…' : 'Rendering redacted preview…')}
+                        </span>
+                      </div>
                     )}
+                    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4">
+                      <div
+                        className="floating-dock pointer-events-auto inline-flex items-center gap-1.5 rounded-[11px] p-1"
+                        role="toolbar"
+                        aria-label={locale === 'zh' ? '图片预览方式' : 'Image preview mode'}
+                      >
+                        {(
+                          [
+                            ['edit', locale === 'zh' ? '标注编辑' : 'Edit regions'],
+                            ['masked', locale === 'zh' ? '打码预览' : 'Redacted preview'],
+                          ] as const
+                        ).map(([modeKey, label]) => (
+                          <button
+                            key={modeKey}
+                            type="button"
+                            onClick={() => setImagePreviewMode(modeKey)}
+                            aria-pressed={imagePreviewMode === modeKey}
+                            data-testid={`playground-image-preview-${modeKey}`}
+                            className={cn(
+                              'h-7 rounded-md px-2.5 text-xs font-medium transition-colors',
+                              imagePreviewMode === modeKey
+                                ? 'bg-primary text-primary-foreground shadow-[var(--shadow-xs)]'
+                                : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+                            )}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 ) : (
-                  <div className="flex min-h-0 flex-1 flex-col">
+                  <div className="studio-canvas relative flex min-h-0 flex-1 flex-col">
                     {hasTextPagination && (
-                      <div className="flex-shrink-0 px-3 pt-2 sm:px-4">
+                      <div className="flex-shrink-0 px-4 pt-3">
                         <PaginationRail
                           page={currentPage}
                           pageSize={1}
@@ -311,9 +460,61 @@ const PlaygroundInner: FC = () => {
                         />
                       </div>
                     )}
-                    <div ref={ui.textScrollRef} className="flex min-h-0 flex-1 overflow-auto">
-                      <div className="p-4 font-[system-ui] text-sm leading-relaxed whitespace-pre-wrap">
-                        {renderMarkedContent()}
+                    <div ref={ui.textScrollRef} className="flex min-h-0 flex-1 overflow-auto px-5 pb-24 pt-6 sm:px-8">
+                      <article className="mx-auto h-fit w-full max-w-[740px] rounded-lg border border-border bg-card px-8 py-9 shadow-[var(--shadow-sm)] sm:px-11">
+                        <div className="mb-6 flex items-center justify-between border-b border-border pb-3 font-mono text-[10.5px] text-muted-foreground">
+                          <span>
+                            {hasTextPagination
+                              ? `PAGE ${String(currentPage).padStart(2, '0')} / ${String(totalPages).padStart(2, '0')}`
+                              : 'DOCUMENT SHEET'}
+                          </span>
+                          <span>
+                            {previewMode === 'blackout'
+                              ? 'BLACKOUT PREVIEW'
+                              : previewMode === 'replace'
+                                ? 'REPLACEMENT PREVIEW'
+                                : `${previewCoverageTotalCount || entities.length} HITS`}
+                          </span>
+                        </div>
+                        <div className="whitespace-pre-wrap text-[14px] leading-[2.05] text-foreground">
+                          {renderMarkedContent()}
+                        </div>
+                      </article>
+                    </div>
+
+                    {/* Floating Frosted-Glass Bottom Canvas Dock */}
+                    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4">
+                      <div
+                        className="floating-dock pointer-events-auto inline-flex items-center gap-1.5 rounded-[11px] p-1"
+                        role="toolbar"
+                        aria-label="Preview mode"
+                      >
+                        {(
+                          [
+                            ['markup', locale === 'zh' ? '标注审阅' : 'Markup'],
+                            ['blackout', locale === 'zh' ? '涂黑预览' : 'Blackout'],
+                            ['replace', locale === 'zh' ? '替换预览' : 'Replace'],
+                          ] as const
+                        ).map(([modeKey, label]) => (
+                          <button
+                            key={modeKey}
+                            type="button"
+                            onClick={() => setPreviewMode(modeKey)}
+                            aria-pressed={previewMode === modeKey}
+                            className={cn(
+                              'h-7 rounded-md px-2.5 text-xs font-medium transition-colors',
+                              previewMode === modeKey
+                                ? 'bg-primary text-primary-foreground shadow-[var(--shadow-xs)]'
+                                : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+                            )}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                        <span className="mx-1 hidden h-4 w-px bg-border sm:block" aria-hidden="true" />
+                        <span className="hidden px-1.5 font-mono text-[10.5px] text-muted-foreground sm:inline">
+                          B {locale === 'zh' ? '切涂黑' : 'Blackout'}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -331,6 +532,7 @@ const PlaygroundInner: FC = () => {
               entities={pageFilteredEntities}
               entityTypes={entityTypes}
               visionTypes={visionTypes}
+              corefLabels={corefGroupLabels}
               visibleBoxes={visibleBoxes}
               selectedCount={selectedCount}
               displaySelectedCount={isImageMode ? undefined : previewCoverageSelectedCount}
@@ -340,6 +542,20 @@ const PlaygroundInner: FC = () => {
               }
               replacementMode={recognition.replacementMode}
               setReplacementMode={recognition.setReplacementMode}
+              imageRedactionMethod={recognition.imageRedactionMethod}
+              setImageRedactionMethod={(method) => {
+                recognition.setImageRedactionMethod(method);
+                setImagePreviewMode('masked');
+              }}
+              corefEnabled={recognition.corefEnabled}
+              onCorefEnabledChange={recognition.setCorefEnabled}
+              bidMode={recognition.bidMode}
+              onBidModeChange={(checked) => {
+                recognition.setBidMode(checked);
+                if (checked) recognition.applyBidRecognitionDefaults();
+              }}
+              bidLawFirmNamesText={recognition.bidLawFirmNamesText}
+              onBidLawFirmNamesChange={recognition.setBidLawFirmNamesText}
               watermarkText={recognition.watermarkText}
               setWatermarkText={recognition.setWatermarkText}
               clearPlaygroundTextPresetTracking={recognition.clearPlaygroundTextPresetTracking}
@@ -363,6 +579,8 @@ const PlaygroundInner: FC = () => {
             entities={entities}
             entityMap={entityMap}
             redactedCount={redactedCount}
+            bidDeletedPages={bidDeletedPages}
+            bidOutputPageCount={bidOutputPageCount}
             redactionReport={redactionReport}
             reportOpen={reportOpen}
             setReportOpen={setReportOpen}

@@ -17,6 +17,14 @@ from app.models.schemas import (
     FileType,
     RedactionConfig,
 )
+from app.services.bid_mode import (
+    apply_page_deletions,
+    bid_carve_boxes_around_kept,
+    bid_keep_box_ids,
+    clean_bid_keep_names,
+    compute_bid_deleted_pages,
+    mark_bid_exempt_entities,
+)
 from app.services.redaction.image_redactor import ImageRedactorMixin
 
 # ---- Re-export 公共符号，保持向后兼容 ----
@@ -117,9 +125,31 @@ class Redactor(TextRedactorMixin, ImageRedactorMixin):
             output_ext = ".docx"
         output_path = os.path.realpath(os.path.join(settings.OUTPUT_DIR, f"{output_file_id}{output_ext}"))
 
+        # 投标模式：豁免乙方律所名称对应的实体/框选区域（仅非乙方且被框选的区域才打码）
+        bid_mode_enabled = bool(getattr(config, "bid_mode", False))
+        bid_keep_names = clean_bid_keep_names(getattr(config, "bid_keep_names", None))
+        if bid_mode_enabled and bid_keep_names:
+            exempt_entities = mark_bid_exempt_entities(entities, bid_keep_names)
+            keep_box_ids = bid_keep_box_ids(bounding_boxes, bid_keep_names, file_info)
+            exempt_boxes = 0
+            for box in bounding_boxes:
+                if box.selected and id(box) in keep_box_ids:
+                    box.selected = False
+                    exempt_boxes += 1
+            if exempt_entities or exempt_boxes:
+                logger.info(
+                    "[redact:bid] exempted %d entities and %d boxes for law firm names",
+                    exempt_entities,
+                    exempt_boxes,
+                )
+
         # 只处理选中的实体
         selected_entities = [e for e in entities if e.selected]
-        selected_boxes = [b for b in bounding_boxes if b.selected]
+        if bid_mode_enabled and bid_keep_names:
+            # 与乙方律所框/公章重叠的其它框按区域差集切分，既遮住其它内容又不盖住乙方律所。
+            selected_boxes = bid_carve_boxes_around_kept(bounding_boxes, bid_keep_names, file_info)
+        else:
+            selected_boxes = [b for b in bounding_boxes if b.selected]
 
         redacted_count = 0
 
@@ -158,6 +188,25 @@ class Redactor(TextRedactorMixin, ImageRedactorMixin):
                 file_path, file_type, selected_boxes, output_path, config
             )
 
+        deleted_pages: list[int] = []
+        output_page_count: int | None = None
+        if (
+            bid_mode_enabled
+            and file_type in {FileType.PDF, FileType.PDF_SCANNED}
+            and os.path.exists(output_path)
+        ):
+            deleted_pages = compute_bid_deleted_pages(
+                file_info,
+                source_pdf_path=file_path,
+            )
+            if deleted_pages:
+                output_page_count = apply_page_deletions(output_path, deleted_pages)
+                logger.info(
+                    "[redact:bid] deleted pages %s -> output %s page(s)",
+                    deleted_pages,
+                    output_page_count,
+                )
+
         watermark_text = (getattr(config, "watermark_text", None) or "").strip()
         if watermark_text and os.path.exists(output_path):
             # 水印失败不阻断匿名化交付，只响亮记录
@@ -173,6 +222,8 @@ class Redactor(TextRedactorMixin, ImageRedactorMixin):
             "output_path": output_path,
             "redacted_count": redacted_count,
             "entity_map": context.entity_map,
+            "deleted_pages": deleted_pages,
+            "output_page_count": output_page_count,
         }
 
     async def _convert_doc_to_docx(self, file_path: str) -> str | None:

@@ -119,7 +119,7 @@ class _ChunkCountingService(HybridNERService):
 def _patch_common(monkeypatch, service):
     monkeypatch.setattr(service, "_build_has_candidate_chunks", lambda text: [f"c{i}" for i in range(6)])
     monkeypatch.setattr(service, "_select_has_semantic_types", lambda types: types)
-    monkeypatch.setattr(service, "_cross_validate", lambda entities, text, ids: entities)
+    monkeypatch.setattr(service, "_cross_validate", lambda entities, text, ids, *a, **k: entities)
     monkeypatch.setattr(service.has_service, "is_available", lambda: True)
 
 

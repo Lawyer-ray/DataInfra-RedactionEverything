@@ -24,15 +24,27 @@ export function statusToneClass(status: string): string {
   return toneClass(getAggregateJobStatusMeta(status).tone);
 }
 
+const DOT_CLASS_BY_TONE: Record<JobStatusTone, string> = {
+  success: 'bg-[var(--sig-ok)]',
+  warning: 'bg-[var(--sig-warn)]',
+  danger: 'bg-[var(--sig-err)]',
+  brand: 'bg-foreground',
+  review: 'bg-[var(--sig-warn)]',
+  neutral: 'bg-[var(--sig-idle)]',
+  muted: 'bg-[var(--sig-idle)]',
+};
+
 export function JobStatusBadge({ status }: { status: string }) {
   const meta = getAggregateJobStatusMeta(status);
+  const dotClass = DOT_CLASS_BY_TONE[meta.tone] ?? 'bg-[var(--sig-idle)]';
   return (
     <Badge
       variant="outline"
-      className={cn('shrink-0 whitespace-nowrap text-2xs font-medium', statusToneClass(status))}
+      className="shrink-0 gap-1.5 whitespace-nowrap text-[11px] font-medium text-foreground"
       title={meta.description}
       data-testid="job-status-badge"
     >
+      <span className={cn('size-1.5 rounded-full', dotClass)} aria-hidden="true" />
       {formatAggregateJobStatus(status)}
     </Badge>
   );
@@ -52,15 +64,22 @@ export function JobTypeBadge({ jobType }: { jobType: JobTypeApi }) {
 }
 
 export function RedactionStateBadge({ state }: { state: RedactionState }) {
+  const dotClass =
+    state === 'redacted'
+      ? 'bg-[var(--sig-ok)]'
+      : state === 'awaiting_review'
+        ? 'bg-[var(--sig-warn)]'
+        : 'bg-[var(--sig-idle)]';
   return (
     <Badge
       variant="outline"
       className={cn(
-        'shrink-0 whitespace-nowrap text-2xs font-medium',
-        REDACTION_STATE_CLASS[state],
+        'shrink-0 gap-1.5 whitespace-nowrap text-[11px] font-medium text-foreground',
+        !REDACTION_STATE_CLASS[state] && 'text-muted-foreground',
       )}
       data-testid="redaction-state-badge"
     >
+      <span className={cn('size-1.5 rounded-full', dotClass)} aria-hidden="true" />
       {getRedactionStateLabel(state)}
     </Badge>
   );

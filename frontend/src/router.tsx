@@ -198,7 +198,7 @@ function AuthRoute() {
 
 function BatchRoute() {
   const { batchMode } = useParams();
-  if (batchMode !== 'smart') {
+  if (batchMode !== 'smart' && batchMode !== 'bid') {
     return <Navigate to="/batch" replace />;
   }
   return (

@@ -4,9 +4,7 @@
 import React from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Download, Play } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Select,
   SelectContent,
@@ -21,7 +19,7 @@ import {
   downloadStructuredJob,
   type StructuredExportFormat,
 } from '@/services/structuredApi';
-import { DeliveryChecklist, DeliveryDatasetCard } from '../components/delivery-cards';
+import { DeliveryDatasetCard } from '../components/delivery-cards';
 import { Field } from '../components/shared';
 import { StructuredFrame } from '../components/structured-frame';
 import { useNotice } from '../hooks/use-notice';
@@ -122,7 +120,6 @@ export function StructuredDelivery() {
         : handoffDataset?.name;
   const handoffVisible = handoffSelectionIds.some((datasetId) => selectedIds.has(datasetId));
   const jobCompleted = latestJobStatus === 'completed';
-  const deliveryMode = selectedDatasets.length === 0 ? 'none' : selectedDatasets.length > 1 ? 'batch' : 'single';
   const deliveryModeLabel =
     selectedDatasets.length === 0
       ? t('structured.delivery.modePending')
@@ -329,7 +326,6 @@ export function StructuredDelivery() {
 
   return (
     <StructuredFrame
-      eyebrow={t('structured.delivery.eyebrow')}
       title={t('structured.delivery.title')}
       description={t('structured.delivery.description')}
       notices={notice}
@@ -339,7 +335,7 @@ export function StructuredDelivery() {
         </Button>
       }
     >
-      <section className="grid items-start gap-3 xl:grid-cols-[minmax(0,1.2fr)_minmax(22rem,0.8fr)]">
+      <section className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(21rem,0.8fr)]">
         <DeliveryDatasetCard
           datasets={deliveryDatasetOptions}
           connections={connectionsState.connections}
@@ -348,18 +344,19 @@ export function StructuredDelivery() {
           onSelectAll={handleSelectAll}
           onClear={handleClearSelection}
         />
-        <Card className="page-surface border-border/70 shadow-[var(--shadow-control)]">
-          <CardHeader className="px-4 py-3">
-            <CardTitle className="text-sm">{t('structured.delivery.settings.title')}</CardTitle>
-            <CardDescription>{t('structured.delivery.settings.description')}</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-2 px-4 pb-4 pt-0">
+        <section className="min-w-0 overflow-hidden rounded-xl border border-border bg-card">
+          <header className="border-b border-border px-4 py-3">
+            <h2 className="text-[13px] font-semibold tracking-[-0.015em] text-foreground">
+              {t('structured.delivery.settings.title')}
+            </h2>
+          </header>
+          <div className="grid gap-3 p-4">
             <Field label={t('structured.delivery.settings.format')}>
               <Select
                 value={exportFormat}
                 onValueChange={(value) => handleExportFormatChange(value as StructuredExportFormat)}
               >
-                <SelectTrigger>
+                <SelectTrigger className="h-8 rounded-md px-2.5 text-sm">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -370,109 +367,122 @@ export function StructuredDelivery() {
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs leading-4 text-muted-foreground">
+              <p className="text-[11px] leading-4 text-muted-foreground">
                 {t('structured.delivery.settings.formatHint')}
               </p>
               {exportFormat === 'xlsx' && (
-                <p className="text-xs leading-4 text-[var(--warning-foreground)]">
+                <p className="text-[11px] leading-4 text-[var(--warning-foreground)]">
                   {t('structured.delivery.settings.xlsxPartHint')}
                 </p>
               )}
             </Field>
-            <div className="rounded-xl border border-border bg-muted/25 p-3 text-sm">
+            <div className="grid gap-1.5 border-t border-border pt-3 text-xs">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">{t('structured.delivery.summary.selected')}</span>
-                <span className="font-semibold">
-                  {t('structured.common.datasetCount').replace('{count}', String(selectedDatasets.length))}
+                <span className="text-muted-foreground">
+                  {t('structured.delivery.summary.selected')}
+                </span>
+                <span className="font-medium">
+                  {t('structured.common.datasetCount').replace(
+                    '{count}',
+                    String(selectedDatasets.length),
+                  )}
                 </span>
               </div>
-              <div className="mt-1.5 flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">{t('structured.delivery.summary.mode')}</span>
-                <Badge variant={deliveryMode === 'single' ? 'secondary' : 'outline'}>{deliveryModeLabel}</Badge>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">
+                  {t('structured.delivery.summary.mode')}
+                </span>
+                <span className="font-medium">{deliveryModeLabel}</span>
               </div>
               {handoffVisible && handoffLabel ? (
-                <div className="mt-1.5 flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground">{t('structured.delivery.summary.handoff')}</span>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">
+                    {t('structured.delivery.summary.handoff')}
+                  </span>
                   <span className="truncate font-medium" title={handoffLabel}>
                     {handoffLabel}
                   </span>
                 </div>
               ) : null}
-              <div className="mt-1.5 flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">{t('structured.delivery.summary.downloadForm')}</span>
-                <span className="font-medium">{t('structured.delivery.summary.zipPackage')}</span>
-              </div>
               {latestJobId ? (
-                <div className="mt-1.5 flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground">{t('structured.delivery.summary.latestJob')}</span>
-                  <Badge variant={jobCompleted ? 'default' : 'outline'}>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">
+                    {t('structured.delivery.summary.latestJob')}
+                  </span>
+                  <span
+                    className={
+                      jobCompleted
+                        ? 'font-medium text-[var(--success-foreground)]'
+                        : 'font-medium text-foreground'
+                    }
+                  >
                     {structuredJobStatusLabel(latestJobStatus || 'queued')}
-                  </Badge>
+                  </span>
                 </div>
               ) : null}
               {jobCompleted ? (
-                <div className="mt-1.5 rounded-lg border border-[var(--success-border)] bg-[var(--success-surface)] px-2.5 py-1.5 text-xs text-[var(--success-foreground)]">
+                <p className="text-[11px] leading-4 text-[var(--success-foreground)]">
                   {t('structured.delivery.zipReady')}
-                </div>
+                </p>
               ) : null}
             </div>
             {unreviewedDeliveryDatasets.length > 0 ? (
-              <div className="grid gap-2 rounded-xl border border-[var(--warning-border)] bg-[var(--warning-surface)] px-3 py-2 text-sm">
-                <div className="flex items-start justify-between gap-3">
-                  <span className="min-w-0">
-                    <span className="block font-semibold text-[var(--warning-foreground)]">
-                      {t('structured.delivery.unreviewedTitle')}
-                    </span>
-                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                      {firstUnreviewedLabel
-                        ? t('structured.delivery.unreviewedNext').replace('{name}', firstUnreviewedLabel)
-                        : ''}
-                      {t('structured.delivery.unreviewedHint').replace(
-                        '{count}',
-                        String(unreviewedDeliveryDatasets.length),
-                      )}
-                    </span>
+              <div className="grid gap-1 rounded-lg border border-[var(--warning-border)] bg-[var(--warning-surface)] px-3 py-2 text-[11px] leading-4">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-medium text-[var(--warning-foreground)]">
+                    {t('structured.delivery.unreviewedTitle')}
                   </span>
                   {firstUnreviewedDataset ? (
-                    <Button asChild variant="outline" size="sm" className="h-8 shrink-0 bg-background">
-                      <Link to={policyReviewUrlForDataset(firstUnreviewedDataset, { returnToDelivery: true })}>
-                        {t('structured.common.goReview')}
-                        <ArrowRight className="size-4" />
-                      </Link>
-                    </Button>
+                    <Link
+                      to={policyReviewUrlForDataset(firstUnreviewedDataset, { returnToDelivery: true })}
+                      className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground hover:underline"
+                    >
+                      {t('structured.common.goReview')}
+                      <ArrowRight className="size-3" />
+                    </Link>
                   ) : null}
                 </div>
+                <p className="text-muted-foreground">
+                  {firstUnreviewedLabel
+                    ? t('structured.delivery.unreviewedNext').replace('{name}', firstUnreviewedLabel)
+                    : ''}
+                  {t('structured.delivery.unreviewedHint').replace(
+                    '{count}',
+                    String(unreviewedDeliveryDatasets.length),
+                  )}
+                </p>
               </div>
             ) : null}
-            <DeliveryChecklist
-              selectedCount={selectedDatasets.length}
-              unreviewedCount={unreviewedDeliveryDatasets.length}
-              exportFormat={exportFormat}
-              deliveryModeLabel={selectedDatasets.length ? deliveryModeLabel : t('structured.delivery.modePending')}
-              latestJobStatus={latestJobStatus}
-            />
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid gap-2">
               <Button
                 variant={jobCompleted ? 'outline' : 'default'}
+                className="w-full justify-between"
                 onClick={() => void handleCreateJob()}
                 disabled={!canCreateJob}
                 data-testid="delivery-create-job"
               >
-                <Play className="size-4" />
-                {createButtonLabel}
+                <span className="inline-flex items-center gap-1.5">
+                  <Play className="size-3.5" />
+                  {createButtonLabel}
+                </span>
+                <ArrowRight className="size-3.5" />
               </Button>
               <Button
                 variant={jobCompleted ? 'default' : 'outline'}
+                className="w-full justify-between"
                 onClick={() => void handleDownload()}
                 disabled={!latestJobId || !jobCompleted || Boolean(notice.busy)}
                 data-testid="delivery-download-job"
               >
-                <Download className="size-4" />
-                {downloadButtonLabel}
+                <span className="inline-flex items-center gap-1.5">
+                  <Download className="size-3.5" />
+                  {downloadButtonLabel}
+                </span>
+                {jobCompleted ? <ArrowRight className="size-3.5" /> : null}
               </Button>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       </section>
     </StructuredFrame>
   );

@@ -17,19 +17,20 @@ export interface EntityGroup {
   types: EntityTypeConfig[];
 }
 
+/* Calm monochrome Zinc entity palette (replaces rainbow neon hues) */
 export const ENTITY_PALETTE = {
-  pii: { color: '#9333EA', bgColor: '#FAF5FF', textColor: '#6B21A8' },
-  org: { color: '#0284C7', bgColor: '#F0F9FF', textColor: '#075985' },
-  account: { color: '#059669', bgColor: '#ECFDF5', textColor: '#065F46' },
-  code: { color: '#6366F1', bgColor: '#EEF2FF', textColor: '#4338CA' },
-  record: { color: '#C2410C', bgColor: '#FFF7ED', textColor: '#9A3412' },
-  visual: { color: '#7C3AED', bgColor: '#F5F3FF', textColor: '#5B21B6' },
+  pii: { color: '#18181b', bgColor: 'var(--span-bg)', textColor: 'var(--foreground)' },
+  org: { color: '#3f3f46', bgColor: 'var(--span-bg)', textColor: 'var(--foreground)' },
+  account: { color: '#18181b', bgColor: 'var(--span-bg)', textColor: 'var(--foreground)' },
+  code: { color: '#52525b', bgColor: 'var(--span-bg)', textColor: 'var(--foreground)' },
+  record: { color: '#52525b', bgColor: 'var(--span-bg)', textColor: 'var(--foreground)' },
+  visual: { color: '#27272a', bgColor: 'var(--span-bg)', textColor: 'var(--foreground)' },
 } as const;
 
 export const ENTITY_FALLBACK_STYLE = {
-  color: '#0284C7',
-  bgColor: '#F0F9FF',
-  textColor: '#075985',
+  color: '#52525b',
+  bgColor: 'var(--span-bg)',
+  textColor: 'var(--foreground)',
 } as const;
 
 const ENTITY_TYPE_ALIASES: Record<string, string> = {

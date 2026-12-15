@@ -4,7 +4,8 @@
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
-  CheckCircle2,
+  Check,
+  ChevronRight,
   Eye,
   PackageCheck,
   Save,
@@ -12,7 +13,6 @@ import {
   TableProperties,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 import { useT } from '@/i18n';
@@ -57,37 +57,33 @@ export function PolicyCanvas({
 }) {
   const t = useT();
   const canConfirmPolicy = Boolean(profile && fieldReview.allReviewed);
-  const nextReviewLabel = dataset?.connection_id ? t('structured.canvas.nextTable') : t('structured.canvas.nextDataset');
+  const nextReviewLabel = dataset?.connection_id
+    ? t('structured.canvas.nextTable')
+    : t('structured.canvas.nextDataset');
   const reviewScopeNoun = dataset?.connection_id
     ? t('structured.canvas.scopeConnectionNoun')
     : t('structured.canvas.scopeSourceNoun');
+
   const nodes = [
     {
       key: 'dataset',
       title: t('structured.canvas.step.dataset'),
-      desc: dataset ? dataset.name : t('structured.canvas.step.datasetTodo'),
       done: Boolean(dataset),
       active: !dataset,
     },
     {
       key: 'profile',
       title: t('structured.canvas.step.profile'),
-      desc: profile
-        ? t('structured.canvas.step.profileDone').replace('{count}', String(profile.columns.length))
-        : t('structured.canvas.step.profileTodo'),
       done: Boolean(profile),
       active: Boolean(dataset && !profile),
     },
     {
       key: 'confirm',
       title: t('structured.canvas.step.confirm'),
-      desc: policyConfirmed
-        ? t('structured.canvas.step.confirmDone')
-        : profile && !fieldReview.allReviewed
-          ? t('structured.canvas.confirmedPages')
-              .replace('{reviewed}', String(fieldReview.reviewedPages))
-              .replace('{total}', String(fieldReview.totalPages))
-          : t('structured.canvas.step.confirmTodo'),
+      badge:
+        profile && !policyConfirmed && fieldReview.totalPages > 1
+          ? `${fieldReview.reviewedPages}/${fieldReview.totalPages}`
+          : '',
       done: policyConfirmed,
       active: Boolean(profile && !policyConfirmed),
       confirmable: true,
@@ -95,22 +91,17 @@ export function PolicyCanvas({
     {
       key: 'save',
       title: t('structured.canvas.step.save'),
-      desc: policySaved ? t('structured.canvas.step.saveDone') : t('structured.canvas.step.saveTodo'),
       done: policySaved,
       active: Boolean(policyConfirmed && !policySaved),
     },
     {
       key: 'preview',
       title: t('structured.canvas.step.preview'),
-      desc: preview
-        ? t('structured.canvas.step.previewDone')
-        : returnDeliveryUrl && policySaved
-          ? t('structured.canvas.step.previewReturn')
-          : t('structured.canvas.step.previewTodo'),
       done: Boolean(preview || (returnDeliveryUrl && policySaved)),
       active: Boolean(policySaved && !preview && !returnDeliveryUrl),
     },
   ];
+
   const currentAction = !dataset
     ? {
         label: t('structured.canvas.action.selectDataset'),
@@ -137,39 +128,38 @@ export function PolicyCanvas({
                   .replace('{reviewed}', String(fieldReview.reviewedPages))
                   .replace('{total}', String(fieldReview.totalPages))
               : t('structured.canvas.action.confirmPageDetail'),
-            Icon: fieldReview.currentPageReviewed ? Eye : CheckCircle2,
+            Icon: fieldReview.currentPageReviewed ? Eye : Check,
             onClick: onAdvanceFieldReview,
           }
-      : !policyConfirmed
-        ? {
-            label: t('structured.canvas.action.confirmPolicy'),
-            detail: t('structured.canvas.action.confirmPolicyDetail'),
-            Icon: CheckCircle2,
-            onClick: () => onConfirmChange(true),
-          }
-        : !policySaved
+        : !policyConfirmed
           ? {
-              label: t('structured.canvas.action.saveAndPreview'),
-              detail: t('structured.canvas.action.saveAndPreviewDetail'),
-              Icon: Save,
-              onClick: onSave,
+              label: t('structured.canvas.action.confirmPolicy'),
+              detail: t('structured.canvas.action.confirmPolicyDetail'),
+              Icon: Check,
+              onClick: () => onConfirmChange(true),
             }
-          : returnDeliveryUrl
+          : !policySaved
             ? {
-                label: t('structured.canvas.action.returnDelivery'),
-                detail: t('structured.canvas.action.returnDeliveryDetail'),
-                Icon: PackageCheck,
-                to: returnDeliveryUrl,
+                label: t('structured.canvas.action.saveAndPreview'),
+                detail: t('structured.canvas.action.saveAndPreviewDetail'),
+                Icon: Save,
+                onClick: onSave,
               }
-          : !preview
-            ? {
-                label: t('structured.canvas.action.generatePreview'),
-                detail: t('structured.canvas.action.generatePreviewDetail'),
-                Icon: Eye,
-                onClick: onPreview,
-              }
-            : {
-                ...(nextDatasetToReview
+            : returnDeliveryUrl
+              ? {
+                  label: t('structured.canvas.action.returnDelivery'),
+                  detail: t('structured.canvas.action.returnDeliveryDetail'),
+                  Icon: PackageCheck,
+                  to: returnDeliveryUrl,
+                }
+              : !preview
+                ? {
+                    label: t('structured.canvas.action.generatePreview'),
+                    detail: t('structured.canvas.action.generatePreviewDetail'),
+                    Icon: Eye,
+                    onClick: onPreview,
+                  }
+                : nextDatasetToReview
                   ? {
                       label: nextReviewLabel,
                       detail: t('structured.canvas.action.nextDatasetDetail')
@@ -183,103 +173,96 @@ export function PolicyCanvas({
                       detail: t('structured.canvas.action.enterDeliveryDetail'),
                       Icon: PackageCheck,
                       to: deliveryUrlForDataset(dataset),
-                    }),
-              };
+                    };
+
   const CurrentIcon = currentAction.Icon;
   const currentActionTo = 'to' in currentAction ? currentAction.to : null;
 
   return (
-    <Card
-      className="page-surface border-border/70 shadow-[var(--shadow-control)]"
+    <div
+      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-2"
       data-testid="structured-policy-canvas"
     >
-      <CardContent className="grid gap-1.5 p-1.5 xl:grid-cols-[17rem_minmax(0,1fr)_15rem]">
-        <div className="grid min-h-16 content-center rounded-xl border border-border bg-muted/25 px-3 py-1.5">
-          <span className="text-xs font-semibold text-muted-foreground">{t('structured.canvas.currentDataset')}</span>
-          <span className="truncate text-sm font-semibold" title={dataset?.name}>
-            {dataset?.name ?? t('structured.canvas.noSelection')}
-          </span>
-          <span className="truncate text-xs text-muted-foreground">
-            {dataset
-              ? t('structured.common.datasetMeta')
-                  .replace('{kind}', dataset.dataset_type.toUpperCase())
-                  .replace('{columns}', String(dataset.column_count))
-                  .replace('{rows}', String(dataset.row_count_estimate ?? 0))
-              : t('structured.canvas.selectFromLeft')}
-          </span>
-        </div>
-        <div className="relative rounded-xl border border-border bg-background px-3 py-1.5">
-          <div className="pointer-events-none absolute left-12 right-12 top-6 hidden h-px bg-border lg:block" />
-          <div className="relative z-10 grid h-full gap-1 lg:grid-cols-5">
-            {nodes.map((node, index) => (
-              <div
-                key={node.key}
-                data-testid={`policy-step-${node.key}`}
-                className={cn(
-                  'grid min-h-14 grid-rows-[auto_auto_auto] justify-items-center gap-0.5 rounded-lg px-2 py-0.5 text-center transition',
-                  node.active && 'bg-muted/40',
-                )}
-              >
+      {/* Slim horizontal 5-step progress rail */}
+      <ol className="flex flex-wrap items-center gap-1 sm:gap-1.5">
+        {nodes.map((node, index) => (
+          <li key={node.key} className="flex items-center gap-1 sm:gap-1.5">
+            <div
+              data-testid={`policy-step-${node.key}`}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs transition-colors',
+                node.active
+                  ? 'font-medium text-foreground'
+                  : node.done
+                    ? 'text-foreground/75'
+                    : 'text-muted-foreground/70',
+              )}
+            >
+              {node.confirmable ? (
+                <Checkbox
+                  data-testid="policy-confirm-checkbox"
+                  checked={policyConfirmed}
+                  disabled={!canConfirmPolicy || Boolean(busy)}
+                  onCheckedChange={(checked) => onConfirmChange(checked === true)}
+                  className="size-3.5"
+                />
+              ) : (
                 <span
                   className={cn(
-                    'grid size-7 place-items-center rounded-full border bg-card shadow-[var(--shadow-sm)]',
+                    'grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-medium tabular-nums',
                     node.done
-                      ? 'border-[var(--success-border)] bg-[var(--success-surface)]'
+                      ? 'text-[var(--sig-ok)]'
                       : node.active
-                        ? 'border-foreground bg-background'
-                        : 'border-border bg-card',
+                        ? 'text-foreground'
+                        : 'text-muted-foreground/70',
                   )}
                 >
-                  {node.confirmable ? (
-                    <Checkbox
-                      data-testid="policy-confirm-checkbox"
-                      checked={policyConfirmed}
-                      disabled={!canConfirmPolicy || Boolean(busy)}
-                      onCheckedChange={(checked) => onConfirmChange(checked === true)}
-                    />
-                  ) : node.done ? (
-                    <CheckCircle2 className="size-3.5 text-[var(--success-foreground)]" />
-                  ) : (
-                    <span className="text-xs font-semibold text-muted-foreground">{index + 1}</span>
-                  )}
+                  {node.done ? <Check className="size-3 stroke-[2.5]" /> : index + 1}
                 </span>
-                <span className="block max-w-full truncate text-[13px] font-semibold">{node.title}</span>
-                <span className="block max-w-full truncate text-[11px] text-muted-foreground">{node.desc}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="grid min-h-16 grid-rows-[auto_1fr_auto] rounded-xl border border-foreground bg-foreground p-2 text-background">
-          <span className="flex items-center gap-2 text-xs font-semibold text-background/70">
-            <CurrentIcon className="size-4" />
-            {t('structured.canvas.currentAction')}
-          </span>
-          <span className="min-w-0 self-center">
-            <span className="block truncate text-sm font-semibold">{currentAction.label}</span>
-            <span className="block truncate text-xs text-background/65">{currentAction.detail}</span>
-          </span>
-          {currentActionTo ? (
-            <Button asChild size="sm" className="h-8 w-full bg-background text-foreground hover:bg-background/90">
-              <Link to={currentActionTo} data-testid="policy-current-action">
-                {currentAction.label}
-                <ArrowRight className="size-4" />
-              </Link>
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              className="h-8 w-full bg-background text-foreground hover:bg-background/90"
+              )}
+              <span className="whitespace-nowrap">{node.title}</span>
+              {node.badge ? (
+                <span className="font-mono text-[10.5px] tabular-nums text-muted-foreground">
+                  {node.badge}
+                </span>
+              ) : null}
+            </div>
+            {index < nodes.length - 1 ? (
+              <ChevronRight className="size-3 shrink-0 text-muted-foreground/30" aria-hidden="true" />
+            ) : null}
+          </li>
+        ))}
+      </ol>
+
+      {/* Single calm primary CTA */}
+      <div className="flex shrink-0 items-center gap-2">
+        {currentActionTo ? (
+          <Button asChild size="sm" className="gap-1.5">
+            <Link
+              to={currentActionTo}
               data-testid="policy-current-action"
-              onClick={'onClick' in currentAction ? currentAction.onClick : undefined}
-              disabled={('disabled' in currentAction && currentAction.disabled) || Boolean(busy)}
+              title={currentAction.detail}
             >
-              {currentAction.label}
-              <ArrowRight className="size-4" />
-            </Button>
-          )}
-        </div>
-      </CardContent>
-    </Card>
+              <CurrentIcon className="size-3.5" />
+              <span>{currentAction.label}</span>
+              <ArrowRight className="size-3.5" />
+            </Link>
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            className="gap-1.5"
+            data-testid="policy-current-action"
+            title={currentAction.detail}
+            onClick={'onClick' in currentAction ? currentAction.onClick : undefined}
+            disabled={('disabled' in currentAction && currentAction.disabled) || Boolean(busy)}
+          >
+            <CurrentIcon className="size-3.5" />
+            <span>{currentAction.label}</span>
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }

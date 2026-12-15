@@ -223,7 +223,6 @@ export function HistoryTable({
             <span>{t('history.col.entities')}</span>
             <span className="jobs-status-cell">{t('history.col.status')}</span>
             <span className="jobs-updated-cell">{t('history.col.time')}</span>
-            <span className="jobs-action-column-head">{t('history.continueReview')}</span>
             <span className="jobs-action-column-head">{t('history.compareActionHeader')}</span>
             <span className="jobs-action-column-head">{t('common.download')}</span>
             <span className="jobs-action-column-head">{t('common.delete')}</span>
@@ -264,7 +263,7 @@ export function HistoryTable({
                     <div className="hidden md:block">
                       <Skeleton className="h-4 w-32 rounded-full" />
                     </div>
-                    {Array.from({ length: 4 }).map((_, actionIndex) => (
+                    {Array.from({ length: 3 }).map((_, actionIndex) => (
                       <div className="jobs-action-cell" key={actionIndex}>
                         <Skeleton
                           className="rounded-lg"

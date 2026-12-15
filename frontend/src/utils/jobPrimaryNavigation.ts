@@ -6,7 +6,7 @@ export type PrimaryNavAction =
   | { kind: 'link'; label: string; to: string }
   | { kind: 'none'; reason?: string };
 
-type BatchRouteMode = 'text' | 'image' | 'smart';
+type BatchRouteMode = 'text' | 'image' | 'smart' | 'bid';
 
 export type JobPrimaryNavigationLabels = {
   continueConfig: string;
@@ -68,7 +68,12 @@ function resolveBatchRouteMode(
   jobConfig?: Record<string, unknown> | null,
 ): BatchRouteMode {
   const wizardMode = jobConfig?.batch_wizard_mode;
-  if (wizardMode === 'text' || wizardMode === 'image' || wizardMode === 'smart') {
+  if (
+    wizardMode === 'text' ||
+    wizardMode === 'image' ||
+    wizardMode === 'smart' ||
+    wizardMode === 'bid'
+  ) {
     return wizardMode;
   }
   if (jobType === 'text_batch') return 'text';

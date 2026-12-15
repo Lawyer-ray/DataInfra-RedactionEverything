@@ -304,7 +304,6 @@ export const previewBatchConfig: BatchWizardPersistedConfig = {
   replacementMode: 'structured',
   imageRedactionMethod: 'mosaic',
   imageRedactionStrength: 25,
-  imageFillColor: '#000000',
   presetTextId: 'preview-text-preset',
   presetVisionId: 'preview-vision-preset',
   executionDefault: 'queue',

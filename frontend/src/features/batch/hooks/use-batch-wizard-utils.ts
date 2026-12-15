@@ -12,6 +12,7 @@ import {
   parseWizardFurthestFromUnknown,
 } from '@/utils/jobPrimaryNavigation';
 import { buildFallbackPreviewEntityMap } from '@/utils/textRedactionSegments';
+import { parseBidLawFirmNames } from '@/utils/bidMode';
 import { queryClient } from '@/lib/query-client';
 import { queryKeys } from '@/lib/query-keys';
 
@@ -20,7 +21,7 @@ import type { BatchRow, PipelineCfg, ReviewEntity, Step, TextEntityType } from '
 // ── Pure helpers ──
 
 export function isBatchWizardMode(value: string | null | undefined): value is BatchWizardMode {
-  return value === 'text' || value === 'image' || value === 'smart';
+  return value === 'text' || value === 'image' || value === 'smart' || value === 'bid';
 }
 
 export function toBatchJobType(
@@ -28,6 +29,8 @@ export function toBatchJobType(
 ): 'text_batch' | 'image_batch' | 'smart_batch' {
   if (mode === 'text') return 'text_batch';
   if (mode === 'image') return 'image_batch';
+  // 投标模式复用 smart_batch 任务类型（文本 + 扫描件都走同一队列），
+  // bid 规则通过 job config 的 bid_mode / bid_keep_names 下发给匿名化流水线。
   return 'smart_batch';
 }
 
@@ -95,12 +98,24 @@ export function defaultConfig(): BatchWizardPersistedConfig {
     ocrHasTypes: [],
     visualFeatureTypes: [],
     replacementMode: 'structured',
-    imageRedactionMethod: 'mosaic',
+    imageRedactionMethod: 'blackout',
     imageRedactionStrength: 75,
-    imageFillColor: '#000000',
     presetTextId: null,
     presetVisionId: null,
     executionDefault: 'queue',
+    bidMode: false,
+    bidKeepNamesText: '',
+    corefEnabled: true,
+  };
+}
+
+export function bidPreviewPayload(
+  cfg: Pick<BatchWizardPersistedConfig, 'bidMode' | 'bidKeepNamesText'>,
+): { bid_mode: boolean; bid_keep_names: string[] } {
+  const enabled = cfg.bidMode === true;
+  return {
+    bid_mode: enabled,
+    bid_keep_names: enabled ? parseBidLawFirmNames(cfg.bidKeepNamesText || '') : [],
   };
 }
 
@@ -125,6 +140,7 @@ export function buildJobConfigForWorker(
   wizardMode: BatchWizardMode,
   wizardFurthestStep: Step,
 ): Record<string, unknown> {
+  const bidEnabled = wizardMode === 'bid';
   return {
     entity_type_ids: c.selectedEntityTypeIds,
     ocr_has_types: c.ocrHasTypes,
@@ -132,7 +148,9 @@ export function buildJobConfigForWorker(
     replacement_mode: c.replacementMode,
     image_redaction_method: c.imageRedactionMethod,
     image_redaction_strength: c.imageRedactionStrength,
-    image_fill_color: c.imageFillColor,
+    bid_mode: bidEnabled,
+    bid_keep_names: bidEnabled ? parseBidLawFirmNames(c.bidKeepNamesText || '') : [],
+    coref_enabled: c.corefEnabled !== false,
     watermark_text: (c.watermarkText || '').trim() || undefined,
     batch_wizard_mode: wizardMode,
     preferred_execution: c.executionDefault === 'local' ? 'local' : 'queue',
@@ -165,17 +183,21 @@ export function mergeJobConfigIntoWizardCfg(
         ? (jc.replacement_mode as BatchWizardPersistedConfig['replacementMode'])
         : c.replacementMode,
     imageRedactionMethod:
-      jc.image_redaction_method === 'mosaic' ||
-      jc.image_redaction_method === 'blur' ||
-      jc.image_redaction_method === 'fill'
+      jc.image_redaction_method === 'mosaic' || jc.image_redaction_method === 'blur'
         ? jc.image_redaction_method
-        : c.imageRedactionMethod,
+        : jc.image_redaction_method === 'fill' || jc.image_redaction_method === 'blackout'
+          ? 'blackout'
+          : c.imageRedactionMethod,
     imageRedactionStrength:
       typeof jc.image_redaction_strength === 'number'
         ? jc.image_redaction_strength
         : c.imageRedactionStrength,
-    imageFillColor:
-      typeof jc.image_fill_color === 'string' ? jc.image_fill_color : c.imageFillColor,
+    bidMode: jc.batch_wizard_mode === 'bid' || jc.bid_mode === true || c.bidMode === true,
+    bidKeepNamesText:
+      Array.isArray(jc.bid_keep_names) && (jc.bid_keep_names as string[]).length
+        ? parseBidLawFirmNames((jc.bid_keep_names as string[]).join('\n')).join('\n')
+        : c.bidKeepNamesText,
+    corefEnabled: typeof jc.coref_enabled === 'boolean' ? jc.coref_enabled : c.corefEnabled,
     watermarkText:
       typeof jc.watermark_text === 'string' ? jc.watermark_text : c.watermarkText,
   };
@@ -254,6 +276,7 @@ export function applyVisionPresetFields(
 export async function fetchBatchPreviewMap(
   entities: ReviewEntity[],
   replacementMode: BatchWizardPersistedConfig['replacementMode'],
+  bidCfg?: Pick<BatchWizardPersistedConfig, 'bidMode' | 'bidKeepNamesText'>,
 ): Promise<Record<string, string>> {
   const visible = entities.filter((e) => e.selected !== false);
   const payload = visible.map((e) => {
@@ -278,10 +301,16 @@ export async function fetchBatchPreviewMap(
       : replacementMode === 'mask'
         ? ReplacementMode.MASK
         : ReplacementMode.STRUCTURED;
+  const bidPayload = bidCfg ? bidPreviewPayload(bidCfg) : { bid_mode: false, bid_keep_names: [] };
   try {
     const map = await batchPreviewEntityMap({
       entities: payload,
-      config: { replacement_mode, entity_types: [], custom_replacements: {} },
+      config: {
+        replacement_mode,
+        entity_types: [],
+        custom_replacements: {},
+        ...bidPayload,
+      },
     });
     if (map && Object.keys(map).length > 0) return map;
   } catch {
@@ -315,7 +344,9 @@ function shortHash(input: string): string {
 export function fetchCachedBatchPreviewMap(
   entities: ReviewEntity[],
   replacementMode: BatchWizardPersistedConfig['replacementMode'],
+  bidCfg?: Pick<BatchWizardPersistedConfig, 'bidMode' | 'bidKeepNamesText'>,
 ): Promise<Record<string, string>> {
+  const bidPayload = bidCfg ? bidPreviewPayload(bidCfg) : { bid_mode: false, bid_keep_names: [] };
   // Build a stable, compact representation for hashing
   const digest = shortHash(
     JSON.stringify(
@@ -327,12 +358,14 @@ export function fetchCachedBatchPreviewMap(
         ),
     ) +
       '|' +
-      replacementMode,
+      replacementMode +
+      '|' +
+      (bidPayload.bid_mode ? bidPayload.bid_keep_names.join('\n') : ''),
   );
 
   return queryClient.fetchQuery({
     queryKey: queryKeys.batchPreview.entityMap(digest),
-    queryFn: () => fetchBatchPreviewMap(entities, replacementMode),
+    queryFn: () => fetchBatchPreviewMap(entities, replacementMode, bidCfg),
     staleTime: 60_000,
   });
 }
