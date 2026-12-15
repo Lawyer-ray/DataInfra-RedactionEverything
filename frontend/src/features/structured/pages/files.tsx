@@ -4,9 +4,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { RefreshCw, Trash2, Upload } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
@@ -18,7 +16,7 @@ import {
 } from '@/services/structuredApi';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { localizeErrorMessage } from '@/utils/localizeError';
-import { DatasetRegistryCard, FileTableNextStepCard } from '../components/files-cards';
+import { DatasetRegistryCard } from '../components/files-cards';
 import { StructuredFrame } from '../components/structured-frame';
 import { useNotice } from '../hooks/use-notice';
 import { useDatasets } from '../hooks/use-structured-data';
@@ -42,8 +40,6 @@ export function StructuredFiles() {
       );
     });
   }
-  const latestFileDataset = fileDatasets[0] ?? null;
-  const deliverableFileCount = fileDatasets.filter(isDatasetDeliveryReady).length;
 
   async function handleUpload(files: FileList | null) {
     const fileList = Array.from(files ?? []);
@@ -92,39 +88,39 @@ export function StructuredFiles() {
 
   return (
     <StructuredFrame
-      eyebrow={t('structured.files.eyebrow')}
       title={t('structured.files.title')}
       description={t('structured.files.description')}
       notices={notice}
       actions={
         <Button variant="outline" size="sm" onClick={() => void datasetsState.refresh()}>
-          <RefreshCw className="size-4" />
+          <RefreshCw className="size-3.5" />
           {t('structured.common.refresh')}
         </Button>
       }
     >
-      <section className="grid gap-3 xl:grid-cols-[minmax(20rem,0.75fr)_minmax(0,1fr)_minmax(18rem,0.7fr)]">
-        <Card className="page-surface border-border/70 shadow-[var(--shadow-control)]">
-          <CardHeader className="px-4 py-3">
-            <CardTitle className="text-sm">{t('structured.files.import.title')}</CardTitle>
-            <CardDescription>{t('structured.files.import.description')}</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-3 px-4 pb-4 pt-0">
+      <section className="grid items-start gap-4 lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)]">
+        <section className="overflow-hidden rounded-xl border border-border bg-card">
+          <header className="border-b border-border px-4 py-3">
+            <h2 className="text-[13px] font-semibold tracking-[-0.015em] text-foreground">
+              {t('structured.files.import.title')}
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t('structured.files.import.description')}
+            </p>
+          </header>
+          <div className="p-4">
             <Label
               htmlFor="structured-upload"
-              className="flex min-h-40 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/30 px-4 py-5 text-center transition hover:bg-muted/50"
+              className="flex min-h-36 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-border-strong bg-muted/20 px-4 py-5 text-center transition-colors hover:border-foreground/40 hover:bg-muted/40"
             >
-              <Upload className="size-7 text-muted-foreground" />
-              <span className="mt-3 text-sm font-medium">{t('structured.files.import.choose')}</span>
-              <span className="mt-1 text-xs text-muted-foreground">CSV / Excel / JSONL / SQLite</span>
+              <Upload className="size-5 text-muted-foreground" />
+              <span className="mt-2.5 text-[13px] font-medium">
+                {t('structured.files.import.choose')}
+              </span>
+              <span className="mt-1 text-[11px] text-muted-foreground">
+                CSV / Excel / JSONL / SQLite
+              </span>
             </Label>
-            <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
-              {['CSV', 'XLSX', 'JSONL', 'SQLite'].map((kind) => (
-                <span key={kind} className="rounded-lg border border-border bg-muted/20 px-2 py-1.5 text-center">
-                  {kind}
-                </span>
-              ))}
-            </div>
             <Input
               id="structured-upload"
               className="hidden"
@@ -136,33 +132,34 @@ export function StructuredFiles() {
                 event.currentTarget.value = '';
               }}
             />
-          </CardContent>
-        </Card>
+          </div>
+        </section>
 
         <DatasetRegistryCard
           title={t('structured.files.registry.title')}
           description={t('structured.files.registry.description')}
           datasets={fileDatasets}
           emptyText={t('structured.files.registry.empty')}
-          busy={notice.busy}
           primaryAction={(dataset) => {
             const reviewed = isDatasetDeliveryReady(dataset);
             return (
               <>
-                <Badge
-                  variant="outline"
-                  className={cn(
-                    'shrink-0',
-                    reviewed
-                      ? 'border-[var(--success-border)] text-[var(--success-foreground)]'
-                      : 'border-[var(--warning-border)] bg-[var(--warning-surface)] text-[var(--warning-foreground)]',
-                  )}
-                >
-                  {reviewed ? t('structured.common.reviewed') : t('structured.common.pendingReview')}
-                </Badge>
+                <span className="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                  <span
+                    className={cn(
+                      'size-1.5 rounded-full',
+                      reviewed ? 'bg-[var(--sig-ok)]' : 'bg-[var(--sig-warn)]',
+                    )}
+                  />
+                  {reviewed
+                    ? t('structured.common.reviewed')
+                    : t('structured.common.pendingReview')}
+                </span>
                 <Button asChild size="sm" variant="outline">
                   <Link to={`/structured/datasets?datasetId=${encodeURIComponent(dataset.id)}`}>
-                    {reviewed ? t('structured.common.viewPolicy') : t('structured.common.goToPolicy')}
+                    {reviewed
+                      ? t('structured.common.viewPolicy')
+                      : t('structured.common.goToPolicy')}
                   </Link>
                 </Button>
               </>
@@ -172,19 +169,14 @@ export function StructuredFiles() {
             <Button
               size="icon"
               variant="ghost"
-              className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
+              className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
               title={t('structured.files.deleteDataset')}
               onClick={() => setPendingDelete(dataset)}
               data-testid={`delete-dataset-${dataset.id}`}
             >
-              <Trash2 className="size-4" />
+              <Trash2 className="size-3.5" />
             </Button>
           )}
-        />
-        <FileTableNextStepCard
-          dataset={latestFileDataset}
-          count={fileDatasets.length}
-          deliverableCount={deliverableFileCount}
         />
       </section>
       <ConfirmDialog

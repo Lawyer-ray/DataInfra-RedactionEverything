@@ -291,6 +291,7 @@ def _custom_semantic_ocr_has_types(owner_id: str | None) -> list[PipelineTypeCon
                 data_domain=getattr(et, "data_domain", "custom_extension") or "custom_extension",
                 generic_target=getattr(et, "generic_target", None),
                 linkage_groups=list(getattr(et, "linkage_groups", []) or []),
+                coref_enabled=bool(getattr(et, "coref_enabled", True)),
                 default_enabled=False,
                 enabled=True,
                 order=9000,

@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React from 'react';
-import { CheckCircle2, TableProperties } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Search, TableProperties, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { useT } from '@/i18n';
@@ -14,9 +13,8 @@ import {
   buildDatasetScopeSummary,
   compareStructuredDatasetsForReview,
   datasetIdentityContextText,
-  isSameDatasetReviewScope,
 } from '../lib/dataset-utils';
-import { DatasetIdentity, EmptyState, ListPager } from './shared';
+import { EmptyState } from './shared';
 
 export function DatasetPickerCard({
   datasets,
@@ -39,6 +37,7 @@ export function DatasetPickerCard({
   const [query, setQuery] = React.useState('');
   const [page, setPage] = React.useState(0);
   const normalizedQuery = query.trim().toLowerCase();
+
   const filteredDatasets = React.useMemo(
     () =>
       normalizedQuery
@@ -58,44 +57,28 @@ export function DatasetPickerCard({
     () => buildDatasetIdentityContexts(orderedDatasets, connections ?? []),
     [connections, orderedDatasets],
   );
-  const pageSize = compact ? 3 : 8;
-  const orderedDatasetIds = React.useMemo(() => orderedDatasets.map((dataset) => dataset.id).join('|'), [orderedDatasets]);
+
+  // Show up to 20 datasets smoothly inside the scrollable rail before paginating
+  const pageSize = compact ? 20 : 24;
+  const orderedDatasetIds = React.useMemo(
+    () => orderedDatasets.map((dataset) => dataset.id).join('|'),
+    [orderedDatasets],
+  );
   const pageCount = Math.max(1, Math.ceil(orderedDatasets.length / pageSize));
   const safePage = Math.min(page, pageCount - 1);
   const visibleDatasets = orderedDatasets.slice(safePage * pageSize, safePage * pageSize + pageSize);
   const selectedDataset = datasets.find((dataset) => dataset.id === selectedDatasetId) ?? null;
+
   const scopeSummary = React.useMemo(
     () => buildDatasetScopeSummary(selectedDataset, datasets, connections ?? []),
     // `t` keeps the memoized labels in sync with the active locale.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [connections, datasets, selectedDataset, t],
   );
+
   const reviewedCount = reviewedDatasetIds
     ? datasets.filter((dataset) => reviewedDatasetIds.has(dataset.id)).length
     : 0;
-  const dirtyCount = dirtyDatasetId && datasets.some((dataset) => dataset.id === dirtyDatasetId) ? 1 : 0;
-  const pendingCount = Math.max(datasets.length - reviewedCount - dirtyCount, 0);
-  const selectedScopeCount = selectedDataset
-    ? datasets.filter((dataset) => isSameDatasetReviewScope(dataset, selectedDataset)).length
-    : 0;
-  const selectedScopeLabel = selectedDataset?.connection_id
-    ? t('structured.scope.currentConnection')
-    : t('structured.scope.currentSource');
-  const listSummary = datasets.length
-    ? [
-        normalizedQuery
-          ? t('structured.picker.summary.filtered')
-              .replace('{count}', String(orderedDatasets.length))
-              .replace('{total}', String(datasets.length))
-          : t('structured.picker.summary.total').replace('{count}', String(datasets.length)),
-        t('structured.picker.summary.saved').replace('{count}', String(reviewedCount)),
-        dirtyCount > 0 ? t('structured.picker.summary.dirty').replace('{count}', String(dirtyCount)) : '',
-        t('structured.picker.summary.pending').replace('{count}', String(pendingCount)),
-        selectedScopeCount > 1 ? `${selectedScopeLabel} ${selectedScopeCount}` : '',
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : t('structured.picker.summary.fallback');
 
   React.useEffect(() => {
     setPage(0);
@@ -110,49 +93,76 @@ export function DatasetPickerCard({
   }, [orderedDatasetIds, orderedDatasets, pageSize, selectedDatasetId]);
 
   return (
-    <Card className="page-surface flex min-h-0 flex-col border-border/70 shadow-[var(--shadow-control)]">
-      <CardHeader className="px-4 py-3">
-        <CardTitle className="text-sm">{t('structured.common.datasetsLabel')}</CardTitle>
-        <CardDescription>{listSummary}</CardDescription>
-      </CardHeader>
-      <CardContent className="grid min-h-0 flex-1 grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-2 px-4 pb-3 pt-0">
-        {scopeSummary ? (
-          <div
-            className="grid gap-1 rounded-xl border border-border bg-muted/25 px-2.5 py-1.5"
-            data-testid="dataset-scope-summary"
-          >
-            <span className="flex min-w-0 items-center justify-between gap-2">
-              <span className="min-w-0">
-                <span className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">{scopeSummary.eyebrow}</span>
-                <span className="block truncate text-xs font-semibold" title={scopeSummary.title}>
-                  {scopeSummary.title}
-                </span>
-              </span>
-              <Badge variant="outline" className="shrink-0">
-                {scopeSummary.badge}
-              </Badge>
-            </span>
-            <span className="truncate text-[11px] text-muted-foreground" title={scopeSummary.detail}>
-              {scopeSummary.detail}
-            </span>
+    <aside className="flex min-h-0 flex-col border-b border-border bg-muted/15 lg:border-b-0 lg:border-r">
+      {/* Slim header */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/80 px-3.5 py-2.5">
+        <span className="text-[13px] font-semibold tracking-tight text-foreground">
+          {t('structured.common.datasetsLabel')}
+        </span>
+        <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+          {reviewedCount}/{datasets.length}
+        </span>
+      </div>
+
+      {/* Quiet scope caption when grouping multi-table connection */}
+      {scopeSummary ? (
+        <div
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3.5 py-1.5 text-[11px] text-muted-foreground"
+          data-testid="dataset-scope-summary"
+          title={scopeSummary.detail}
+        >
+          <span className="truncate font-medium text-foreground/80">{scopeSummary.title}</span>
+          <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground">
+            {scopeSummary.badge}
+          </span>
+        </div>
+      ) : null}
+
+      {/* Compact search */}
+      {datasets.length > 0 ? (
+        <div className="shrink-0 border-b border-border/60 px-2.5 py-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={t('structured.picker.searchPlaceholder')}
+              className="h-8 bg-background pl-8 pr-7 text-xs"
+            />
+            {query ? (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                aria-label={t('structured.common.clear')}
+              >
+                <X className="size-3" />
+              </button>
+            ) : null}
           </div>
+        </div>
+      ) : null}
+
+      {/* Flat scrollable dataset rows */}
+      <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+        {filteredDatasets.length === 0 ? (
+          <EmptyState icon={TableProperties} text={t('structured.common.noDatasets')} />
         ) : (
-          <div className="hidden" />
-        )}
-        <Input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t('structured.picker.searchPlaceholder')}
-          className="h-9"
-        />
-        <div className="grid content-start gap-2 overflow-hidden pr-1">
-          {filteredDatasets.length === 0 ? (
-            <EmptyState icon={TableProperties} text={t('structured.common.noDatasets')} />
-          ) : (
-            visibleDatasets.map((dataset) => {
+          <div className="space-y-0.5">
+            {visibleDatasets.map((dataset) => {
               const selected = selectedDatasetId === dataset.id;
               const dirty = dirtyDatasetId === dataset.id;
               const reviewed = reviewedDatasetIds?.has(dataset.id) ?? false;
+              const isDb = Boolean(dataset.connection_id);
+              const displayName = isDb ? dataset.table_name || dataset.name : dataset.name;
+              const metaParts = [
+                dataset.source_kind.toUpperCase(),
+                t('structured.common.columnCount').replace('{count}', String(dataset.column_count)),
+                dataset.row_count_estimate != null
+                  ? t('structured.common.rowCount').replace('{count}', String(dataset.row_count_estimate))
+                  : '',
+              ].filter(Boolean);
+
               return (
                 <button
                   key={dataset.id}
@@ -160,55 +170,86 @@ export function DatasetPickerCard({
                   onClick={() => onSelect(dataset.id)}
                   data-testid="dataset-picker-item"
                   data-dataset-name={dataset.table_name ?? dataset.name}
-                  data-dataset-context={datasetIdentityContextText(dataset, identityContextById.get(dataset.id))}
+                  data-dataset-context={datasetIdentityContextText(
+                    dataset,
+                    identityContextById.get(dataset.id),
+                  )}
                   className={cn(
-                    'grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-border text-left transition hover:bg-muted/35',
-                    compact ? 'min-h-12 px-2.5 py-1.5' : 'min-h-14 px-3 py-2',
-                    selected && 'border-foreground bg-muted/45',
+                    'flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors',
+                    selected
+                      ? 'bg-accent text-foreground'
+                      : 'text-foreground/85 hover:bg-muted/60',
                   )}
                 >
-                  <DatasetIdentity dataset={dataset} compact identityContext={identityContextById.get(dataset.id)} />
-                  <span className="flex shrink-0 flex-col items-end gap-1">
-                    <CheckCircle2
+                  <span className="min-w-0 flex-1">
+                    <span
                       className={cn(
-                        'size-4 text-muted-foreground',
-                        selected && 'text-foreground',
-                        reviewed && 'text-[var(--success-foreground)]',
-                        dirty && 'text-[var(--warning-foreground)]',
+                        'block truncate text-[12.5px] leading-5',
+                        selected ? 'font-semibold text-foreground' : 'font-medium',
                       )}
+                      title={dataset.name}
+                    >
+                      {displayName}
+                    </span>
+                    <span className="block truncate font-mono text-[10.5px] leading-4 text-muted-foreground">
+                      {metaParts.join(' · ')}
+                    </span>
+                  </span>
+
+                  <span className="mt-1.5 flex shrink-0 items-center">
+                    <span
+                      className={cn(
+                        'size-1.5 rounded-full',
+                        dirty
+                          ? 'bg-[var(--sig-warn)]'
+                          : reviewed
+                            ? 'bg-[var(--sig-ok)]'
+                            : 'bg-border',
+                      )}
+                      title={
+                        dirty
+                          ? t('structured.picker.dirtyBadge')
+                          : reviewed
+                            ? t('structured.picker.savedBadge')
+                            : t('structured.common.pendingReview')
+                      }
                     />
-                    {dirty || reviewed ? (
-                      <span
-                        className={cn(
-                          'rounded-full px-1.5 py-0.5 text-[10px] font-medium',
-                          dirty
-                            ? 'bg-[var(--warning-surface)] text-[var(--warning-foreground)]'
-                            : 'bg-[var(--success-surface)] text-[var(--success-foreground)]',
-                        )}
-                      >
-                        {dirty ? t('structured.picker.dirtyBadge') : t('structured.picker.savedBadge')}
-                      </span>
-                    ) : null}
                   </span>
                 </button>
               );
-            })
-          )}
-        </div>
-        {filteredDatasets.length > 0 ? (
-          <ListPager
-            label={t('structured.common.datasetsLabel')}
-            page={safePage}
-            pageCount={pageCount}
-            total={orderedDatasets.length}
-            pageSize={pageSize}
-            visibleCount={visibleDatasets.length}
-            onPageChange={setPage}
-          />
-        ) : (
-          <div className="min-h-0" />
+            })}
+          </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+
+      {/* Pagination only when needed */}
+      {pageCount > 1 ? (
+        <div className="flex shrink-0 items-center justify-between border-t border-border/70 px-3 py-1.5 text-[11px] text-muted-foreground">
+          <span className="font-mono tabular-nums">
+            {safePage + 1} / {pageCount}
+          </span>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2 text-[11px]"
+              disabled={safePage <= 0}
+              onClick={() => setPage(safePage - 1)}
+            >
+              {t('structured.common.prevGroup')}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2 text-[11px]"
+              disabled={safePage >= pageCount - 1}
+              onClick={() => setPage(safePage + 1)}
+            >
+              {t('structured.common.nextGroup')}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </aside>
   );
 }

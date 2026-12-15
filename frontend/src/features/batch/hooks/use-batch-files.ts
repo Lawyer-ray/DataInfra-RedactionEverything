@@ -151,7 +151,9 @@ export function useBatchFiles(
           ? t('batchWizard.step2.rejectModeMismatchText')
           : mode === 'image'
             ? t('batchWizard.step2.rejectModeMismatchImage')
-            : t('batchWizard.step2.rejectGeneric'),
+            : mode === 'bid'
+              ? t('batchWizard.step2.rejectModeMismatchBid')
+              : t('batchWizard.step2.rejectGeneric'),
     }),
     [mode],
   );

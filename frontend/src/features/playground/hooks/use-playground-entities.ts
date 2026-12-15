@@ -58,6 +58,7 @@ export function usePlaygroundEntities() {
     async (
       fileId: string,
       selectedTypes: string[],
+      corefEnabled: boolean,
       setIsLoading: (v: boolean) => void,
       setLoadingMessage: (v: string) => void,
     ) => {
@@ -71,7 +72,7 @@ export function usePlaygroundEntities() {
         const nerRes = await authFetch(`/api/v1/files/${fileId}/ner/hybrid`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ entity_type_ids: selectedTypes }),
+          body: JSON.stringify({ entity_type_ids: selectedTypes, coref_enabled: corefEnabled }),
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;

@@ -1,6 +1,6 @@
 // Copyright 2026 DataInfra-RedactionEverything Contributors
 
-import { startTransition, useState, useCallback, useEffect, useRef } from 'react';
+import { startTransition, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useUndoRedo } from '@/hooks/useUndoRedo';
 import { authFetch, authenticatedBlobUrl, revokeObjectUrl } from '@/services/api-client';
 import { showToast } from '@/components/Toast';
@@ -13,6 +13,11 @@ export interface UsePlaygroundImageOptions {
   fileInfo: FileInfo | null;
   redactionVersion?: number;
   showRedactedPreview?: boolean;
+  /** Preview-stage live masking preview (uses the preview-image endpoint). */
+  previewRedacted?: boolean;
+  imageRedactionMethod?: 'mosaic' | 'blur' | 'blackout';
+  bidMode?: boolean;
+  bidKeepNames?: string[];
 }
 
 interface PreviewImageResponse {
@@ -43,7 +48,20 @@ function setCacheWithLimit(cache: Map<string, string>, key: string, value: strin
 }
 
 export function usePlaygroundImage(options: UsePlaygroundImageOptions) {
-  const { fileInfo, redactionVersion = 0, showRedactedPreview } = options;
+  const {
+    fileInfo,
+    redactionVersion = 0,
+    showRedactedPreview,
+    previewRedacted = false,
+    imageRedactionMethod = 'blackout',
+    bidMode = false,
+    bidKeepNames = [],
+  } = options;
+  const bidKeepKey = bidKeepNames.join('\n');
+  const bidKeepList = useMemo(
+    () => bidKeepKey.split('\n').filter(Boolean),
+    [bidKeepKey],
+  );
 
   const [boundingBoxes, setBoundingBoxes] = useState<BoundingBox[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
@@ -74,7 +92,8 @@ export function usePlaygroundImage(options: UsePlaygroundImageOptions) {
   const isTiffImageMode =
     !!fileInfo && fileInfo.file_type === 'image' && isTiffFilename(fileInfo.filename);
   const needsBrowserSafeImagePreview = isScannedPdfMode || isTiffImageMode;
-  const shouldLoadRedactedPreview = showRedactedPreview ?? redactionVersion > 0;
+  const shouldLoadRedactedPreview =
+    previewRedacted || (showRedactedPreview ?? redactionVersion > 0);
   const visibleBoxes = boundingBoxes.filter((box) => Number(box.page || 1) === currentPage);
 
   useEffect(() => {
@@ -144,7 +163,7 @@ export function usePlaygroundImage(options: UsePlaygroundImageOptions) {
           ].join(':'),
         )
         .join('|');
-      const key = `${fileId}:${page}:${version}:${boxSignature}`;
+      const key = `${fileId}:${page}:${version}:${imageRedactionMethod}:${bidMode ? 'bid' : 'std'}:${bidKeepKey}:${boxSignature}`;
       const cached = redactedPageImageCacheRef.current.get(key);
       if (cached) return Promise.resolve(cached);
 
@@ -160,6 +179,9 @@ export function usePlaygroundImage(options: UsePlaygroundImageOptions) {
             replacement_mode: 'structured',
             entity_types: [],
             custom_replacements: {},
+            image_redaction_method: imageRedactionMethod,
+            bid_mode: bidMode,
+            bid_keep_names: bidKeepList,
           },
         }),
       })
@@ -178,7 +200,7 @@ export function usePlaygroundImage(options: UsePlaygroundImageOptions) {
       redactedPageImageRequestRef.current.set(key, request);
       return request;
     },
-    [],
+    [imageRedactionMethod, bidMode, bidKeepKey, bidKeepList],
   );
 
   const prefetchPage = useCallback(
@@ -309,7 +331,7 @@ export function usePlaygroundImage(options: UsePlaygroundImageOptions) {
       return;
     }
 
-    if (needsBrowserSafeImagePreview) {
+    if (needsBrowserSafeImagePreview || previewRedacted) {
       const selectedPageBoxes = boundingBoxes
         .filter((box) => Number(box.page || 1) === currentPage && box.selected !== false)
         .map((box) => ({
@@ -369,6 +391,7 @@ export function usePlaygroundImage(options: UsePlaygroundImageOptions) {
     fileInfo,
     isScannedPdfMode,
     needsBrowserSafeImagePreview,
+    previewRedacted,
     boundingBoxes,
     currentPage,
     redactionVersion,
@@ -440,6 +463,7 @@ export function usePlaygroundImage(options: UsePlaygroundImageOptions) {
       fileId: string,
       ocrHasTypes: string[],
       visualFeatureTypes: string[],
+      corefEnabled: boolean,
       setIsLoading: (v: boolean) => void,
       setLoadingMessage: (v: string) => void,
     ) => {
@@ -459,6 +483,7 @@ export function usePlaygroundImage(options: UsePlaygroundImageOptions) {
           totalPages: pages,
           signal: controller.signal,
           force: true,
+          corefEnabled,
           label: t('playground.loading.vision'),
           setLoadingMessage,
           onPageComplete: ({ page, pageBoxes }) => {

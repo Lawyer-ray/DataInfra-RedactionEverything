@@ -115,10 +115,24 @@ async def parse_file(file_id: str) -> dict[str, Any]:
 # Hybrid NER
 # ---------------------------------------------------------------------------
 
+def _apply_coref_override(entity_types: list[Any], coref_enabled: bool | None) -> list[Any]:
+    """Run-level coref switch: False disables coreference for every type in this run."""
+    if coref_enabled is not False:
+        return entity_types
+    result: list[Any] = []
+    for entity_type in entity_types:
+        if hasattr(entity_type, "model_copy"):
+            result.append(entity_type.model_copy(update={"coref_enabled": False}))
+        else:
+            result.append(entity_type)
+    return result
+
+
 async def run_hybrid_ner(
     file_id: str,
     entity_type_ids: list[str] | None = None,
     owner_id: str | None = None,
+    coref_enabled: bool | None = None,
 ) -> dict[str, Any]:
     """
     Run hybrid NER on parsed file. Returns NERResult-compatible values.
@@ -149,6 +163,7 @@ async def run_hybrid_ner(
         entity_types = get_default_generic_types(owner_id=owner_id)
     else:
         entity_types = resolve_requested_entity_types(entity_type_ids, owner_id=owner_id)
+    entity_types = _apply_coref_override(entity_types, coref_enabled)
 
     warnings: list[str] = []
     if len(content) > HybridNERService.MAX_TEXT_LENGTH:
@@ -193,6 +208,7 @@ async def run_hybrid_ner(
                     "resolved_entity_type_ids": [
                         getattr(entity_type, "id", None) for entity_type in entity_types
                     ],
+                    "coref_enabled": coref_enabled,
                 },
             })
 

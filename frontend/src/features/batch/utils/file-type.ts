@@ -25,6 +25,7 @@ export function isBatchImageMode(fileType: FileType): boolean {
 
 export function isBatchFileAllowedForMode(mode: BatchWizardMode, fileType: FileType): boolean {
   if (mode === 'smart') return true;
+  if (mode === 'bid') return fileType === FileType.PDF || fileType === FileType.PDF_SCANNED;
   if (mode === 'text') return fileType !== FileType.IMAGE;
   return (
     fileType === FileType.IMAGE ||

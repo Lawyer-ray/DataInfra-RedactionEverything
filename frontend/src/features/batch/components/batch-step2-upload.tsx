@@ -111,7 +111,9 @@ function BatchStep2UploadInner({
       ? t('batchWizard.step2.dropHintSmart')
       : mode === 'image'
         ? t('batchWizard.step2.dropHintImage')
-        : t('batchWizard.step2.dropHintText');
+        : mode === 'bid'
+          ? t('batchWizard.step2.dropHintBid')
+          : t('batchWizard.step2.dropHintText');
   const uploadPercent =
     uploadProgress && uploadProgress.total > 0
       ? Math.round((uploadProgress.completed / uploadProgress.total) * 100)

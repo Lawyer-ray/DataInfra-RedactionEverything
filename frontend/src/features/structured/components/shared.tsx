@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React from 'react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
@@ -49,24 +48,25 @@ export function DatasetIdentity({
         identityContext && identityContext.duplicateCount > 1 && dataset.source_id
           ? t('structured.identity.source').replace('{id}', shortEntityId(dataset.source_id))
           : '',
+        dataset.source_kind.toUpperCase(),
         datasetTypeLabel(dataset),
         columnText,
         rowText,
       ];
+  const metaText = metaItems.filter((item): item is string => Boolean(item)).join(' · ');
   return (
     <span className="min-w-0">
-      <span className={cn('block truncate font-medium', compact ? 'text-xs' : 'text-sm')} title={dataset.name}>
+      <span
+        className={cn('block truncate font-medium text-foreground', compact ? 'text-xs' : 'text-[13px]')}
+        title={dataset.name}
+      >
         {primaryName}
       </span>
-      <span className="mt-1 flex flex-wrap items-center gap-1 text-[10.5px] text-muted-foreground">
-        <Badge variant="outline" title={dataset.source_kind}>
-          {dataset.source_kind.toUpperCase()}
-        </Badge>
-        {metaItems.filter((item): item is string => Boolean(item)).map((item, index) => (
-          <span key={`${index}:${item}`} className="truncate">
-            {item}
-          </span>
-        ))}
+      <span
+        className="mt-0.5 block truncate text-[11px] text-muted-foreground"
+        title={metaText}
+      >
+        {metaText}
       </span>
     </span>
   );
@@ -83,7 +83,9 @@ export function Field({ label, children }: { label: string; children: React.Reac
   );
   return (
     <div className="grid gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id} className="text-xs font-medium text-muted-foreground">
+        {label}
+      </Label>
       {items}
     </div>
   );
@@ -91,9 +93,9 @@ export function Field({ label, children }: { label: string; children: React.Reac
 
 export function EmptyState({ icon: Icon, text }: { icon: React.FC<{ className?: string }>; text: string }) {
   return (
-    <div className="flex min-h-32 flex-col items-center justify-center gap-2 px-4 py-8 text-center text-muted-foreground">
-      <Icon className="size-5" />
-      <span className="text-sm">{text}</span>
+    <div className="flex min-h-36 flex-col items-center justify-center gap-2 px-4 py-8 text-center text-muted-foreground">
+      <Icon className="size-4" />
+      <span className="text-xs">{text}</span>
     </div>
   );
 }
@@ -119,7 +121,7 @@ export function ListPager({
   const start = total === 0 ? 0 : page * pageSize + 1;
   const end = total === 0 ? 0 : Math.min(total, page * pageSize + visibleCount);
   return (
-    <div className="flex min-h-8 flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/25 px-2.5 py-1.5 text-xs text-muted-foreground">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
       <span className="min-w-0 truncate">
         {t('structured.common.pagerSummary')
           .replace('{label}', label)
@@ -130,20 +132,20 @@ export function ListPager({
           .replace('{pageCount}', String(pageCount))}
       </span>
       {pageCount > 1 ? (
-        <span className="ml-auto flex gap-1.5">
+        <span className="ml-auto flex gap-1">
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
-            className="h-7 px-2 text-xs"
+            className="h-6 px-2 text-[11px]"
             disabled={page <= 0}
             onClick={() => onPageChange(page - 1)}
           >
             {t('structured.common.prevGroup')}
           </Button>
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
-            className="h-7 px-2 text-xs"
+            className="h-6 px-2 text-[11px]"
             disabled={page >= pageCount - 1}
             onClick={() => onPageChange(page + 1)}
           >

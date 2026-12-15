@@ -121,6 +121,7 @@ export function useReviewRerun(deps: ReviewRerunDeps): {
                   body: JSON.stringify({
                     selected_ocr_has_types: cfg.ocrHasTypes,
                     selected_visual_feature_types: Array.from(new Set(cfg.visualFeatureTypes)),
+                    coref_enabled: cfg.corefEnabled !== false,
                   }),
                   signal: controller.signal,
                 },
@@ -176,7 +177,10 @@ export function useReviewRerun(deps: ReviewRerunDeps): {
         const nerRes = await authFetch(`/api/v1/files/${reviewFile.file_id}/ner/hybrid`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ entity_type_ids: cfg.selectedEntityTypeIds }),
+          body: JSON.stringify({
+            entity_type_ids: cfg.selectedEntityTypeIds,
+            coref_enabled: cfg.corefEnabled !== false,
+          }),
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;
@@ -203,7 +207,7 @@ export function useReviewRerun(deps: ReviewRerunDeps): {
         setReviewEntities(entities);
         setReviewTextUndoStack([]);
         setReviewTextRedoStack([]);
-        const map = await fetchCachedBatchPreviewMap(entities, cfg.replacementMode);
+        const map = await fetchCachedBatchPreviewMap(entities, cfg.replacementMode, cfg);
         if (controller.signal.aborted) return;
         setPreviewEntityMap(map);
       }
@@ -224,6 +228,9 @@ export function useReviewRerun(deps: ReviewRerunDeps): {
     cfg.ocrHasTypes,
     cfg.visualFeatureTypes,
     cfg.replacementMode,
+    cfg.corefEnabled,
+    cfg.bidMode,
+    cfg.bidKeepNamesText,
     reviewDraftDirtyRef,
     setMsg,
     setPreviewEntityMap,

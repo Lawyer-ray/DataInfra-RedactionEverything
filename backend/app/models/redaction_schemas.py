@@ -35,10 +35,18 @@ class RedactionConfig(BaseModel):
         default_factory=list, description="启用的自定义实体类型ID列表"
     )
     custom_replacements: dict[str, str] = Field(default_factory=dict)
+    bid_mode: bool = Field(
+        default=False,
+        description="投标模式：删除封面页与末页监督评价卡，并豁免乙方律所名称",
+    )
+    bid_keep_names: list[str] = Field(
+        default_factory=list,
+        description="投标模式保留不脱敏的乙方律所名称列表（全称/简称）",
+    )
     # Block-level image redaction is independent from text replacement_mode.
-    image_redaction_method: Literal["mosaic", "blur", "fill"] | None = Field(
+    image_redaction_method: Literal["mosaic", "blur", "fill", "blackout"] | None = Field(
         default="mosaic",
-        description="图片类：马赛克、高斯模糊、纯色填充；未传时图片默认按 mosaic/75 处理",
+        description="图片类：马赛克、高斯模糊、纯色填充、涂黑；未传时图片默认按 mosaic/75 处理",
     )
     image_redaction_strength: int = Field(
         default=75,
@@ -106,6 +114,14 @@ class RedactionResult(BaseModel):
     entity_map: dict[str, str] = Field(default_factory=dict, description="Entity replacement map")
     download_url: str
     output_path: str | None = Field(default=None, exclude=True)
+    deleted_pages: list[int] = Field(
+        default_factory=list,
+        description="投标模式删除的页码（1-based）",
+    )
+    output_page_count: int | None = Field(
+        default=None,
+        description="投标模式删除页面后的成品页数",
+    )
 
 
 class CompareData(BaseModel):
@@ -120,6 +136,7 @@ class VisionDetectRequest(BaseModel):
     """Vision detection request."""
     selected_ocr_has_types: list[str] | None = None
     selected_visual_feature_types: list[str] | None = None
+    coref_enabled: bool | None = None
 
 
 class RedactionReport(BaseModel):

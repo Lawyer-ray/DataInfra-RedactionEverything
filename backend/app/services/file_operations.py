@@ -33,13 +33,19 @@ async def hybrid_ner(
     file_id: str,
     entity_type_ids: list[str],
     owner_id: str | None = None,
+    coref_enabled: bool | None = None,
 ) -> None:
     """Run hybrid NER (HaS model + regex) on an already-parsed file."""
     from app.services.file_management_service import run_hybrid_ner
     if owner_id is None:
         info = get_file_info(file_id) or {}
         owner_id = str(info.get("owner_id") or "local_user")
-    await run_hybrid_ner(file_id, entity_type_ids=entity_type_ids, owner_id=owner_id)
+    await run_hybrid_ner(
+        file_id,
+        entity_type_ids=entity_type_ids,
+        owner_id=owner_id,
+        coref_enabled=coref_enabled,
+    )
 
 
 async def vision_detect(
@@ -52,6 +58,7 @@ async def vision_detect(
     signature_ocr_has_types: list[str] | None = None,
     signature_visual_feature_types: list[str] | None = None,
     owner_id: str | None = None,
+    coref_enabled: bool | None = None,
 ) -> Any:
     """Run dual-pipeline vision detection on a single page."""
     from app.services.redaction_orchestrator import detect_vision
@@ -67,6 +74,7 @@ async def vision_detect(
         include_result_image=include_result_image,
         merge_existing=merge_existing,
         owner_id=owner_id,
+        coref_enabled=coref_enabled,
         signature_selected_ocr_has_types=signature_ocr_has_types,
         signature_selected_visual_feature_types=signature_visual_feature_types,
     )

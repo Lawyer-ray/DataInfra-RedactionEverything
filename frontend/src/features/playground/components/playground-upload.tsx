@@ -2,13 +2,15 @@
 
 import type { FC } from 'react';
 import { Card } from '@/components/ui/card';
+import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
 import { useServiceHealth, type ServicesHealth } from '@/hooks/use-service-health';
 import { useT } from '@/i18n';
 import type { usePlayground } from '../hooks/use-playground';
 import { PlaygroundUploadDropzone } from './playground-upload-dropzone';
 import { TextTypeGroups, VisionPipelines } from './playground-upload-config';
-import { PresetSelectors, PresetSaveDialog } from './playground-upload-presets';
+import { PresetRow, PresetSaveDialog } from './playground-upload-presets';
 
 interface PlaygroundUploadProps {
   ctx: ReturnType<typeof usePlayground>;
@@ -46,6 +48,7 @@ export const PlaygroundUpload: FC<PlaygroundUploadProps> = ({ ctx }) => {
   const visualTypeCount =
     rec.pipelines.find((pipeline) => pipeline.mode === 'visual_features')?.types.length ?? 0;
   const selectedVisualTypeCount = rec.selectedVisualFeatureTypes.length;
+  const ocrTotal = rec.pipelines.find((pipeline) => pipeline.mode === 'ocr_has')?.types.length ?? 0;
   const services: ServiceEntry[] = health
     ? SERVICE_KEYS.flatMap((key) => {
         const service = health.services[key];
@@ -96,46 +99,81 @@ export const PlaygroundUpload: FC<PlaygroundUploadProps> = ({ ctx }) => {
           className="flex h-full min-h-0 flex-col"
         >
           <div className="shrink-0 space-y-1.5 border-b border-border/70 px-3 py-2.5">
-            <div className="flex items-start justify-between gap-2.5">
-              <div className="min-w-0">
-                <h3 className="text-sm font-semibold tracking-tight text-foreground">
-                  {t('playground.recognitionTypes')}
-                </h3>
-                <p
-                  className="mt-0.5 truncate text-xs leading-4 text-muted-foreground"
-                  title={t('playground.upload.configDesc')}
-                >
-                  {t('playground.upload.configDesc')}
-                </p>
-              </div>
-              <TabsList className="h-8 shrink-0 rounded-full border border-border/70 bg-muted/35 p-1">
+            <div className="flex items-center justify-between gap-2.5">
+              <h3 className="shrink-0 text-sm font-semibold tracking-tight text-foreground">
+                {t('playground.recognitionTypes')}
+              </h3>
+              <TabsList className="h-8 shrink-0">
                 <TabsTrigger
                   value="text"
-                  className="whitespace-nowrap rounded-full px-3 py-1 text-xs"
+                  className="whitespace-nowrap px-2.5 text-xs"
                   data-testid="playground-tab-text"
                 >
                   {t('playground.text')}
-                  <span className="ml-1 tabular-nums text-[10px] text-muted-foreground">
+                  <span className="ml-1 font-mono text-[10px] text-muted-foreground">
                     {rec.entityTypes.length}
                   </span>
                 </TabsTrigger>
                 <TabsTrigger
                   value="vision"
-                  className="whitespace-nowrap rounded-full px-3 py-1 text-xs"
+                  className="whitespace-nowrap px-2.5 text-xs"
                   data-testid="playground-tab-vision"
                 >
                   {t('playground.vision')}
-                  <span className="ml-1 tabular-nums text-[10px] text-muted-foreground">
+                  <span className="ml-1 font-mono text-[10px] text-muted-foreground">
                     {rec.visionTypes.length}
                   </span>
                 </TabsTrigger>
               </TabsList>
             </div>
-            <PresetSelectors
-              rec={rec}
-              disabledText={rec.textConfigState !== 'ready'}
-              disabledVision={rec.visionConfigState !== 'ready'}
-            />
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/60 px-2.5 py-1.5">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-foreground">
+                  {t('playground.corefEnabled')}
+                </p>
+                <p className="text-[11px] leading-4 text-muted-foreground">
+                  {t('playground.corefEnabledDesc')}
+                </p>
+              </div>
+              <Switch
+                checked={rec.corefEnabled}
+                onCheckedChange={rec.setCorefEnabled}
+                data-testid="playground-coref-toggle"
+              />
+            </div>
+            <div className="rounded-lg border border-border/70 bg-background/60 px-2.5 py-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-foreground">{t('playground.bidMode')}</p>
+                  <p className="text-[11px] leading-4 text-muted-foreground">
+                    {t('playground.bidModeDesc')}
+                  </p>
+                </div>
+                <Switch
+                  checked={rec.bidMode}
+                  onCheckedChange={(checked) => {
+                    rec.setBidMode(checked);
+                    if (checked) rec.applyBidRecognitionDefaults();
+                  }}
+                  data-testid="playground-bid-mode-toggle"
+                />
+              </div>
+              {rec.bidMode && (
+                <div className="mt-2 space-y-1">
+                  <Textarea
+                    rows={2}
+                    value={rec.bidLawFirmNamesText}
+                    onChange={(event) => rec.setBidLawFirmNamesText(event.target.value)}
+                    placeholder={t('playground.bidLawFirmPlaceholder')}
+                    className="min-h-[3rem] text-xs"
+                    data-testid="playground-bid-law-firm-names"
+                  />
+                  <p className="text-[11px] leading-4 text-muted-foreground">
+                    {t('playground.bidModeHint')}
+                  </p>
+                </div>
+              )}
+            </div>
             {(backendUnavailable ||
               backendChecking ||
               modelServicesBlocked) && (
@@ -163,13 +201,18 @@ export const PlaygroundUpload: FC<PlaygroundUploadProps> = ({ ctx }) => {
           <div className="page-surface-body flex min-h-0 flex-1 flex-col overflow-hidden">
             <TabsContent
               value="text"
-              className="mt-0 h-full min-h-0 flex-col gap-2 p-2 pb-0 data-[state=active]:flex"
+              className="mt-0 h-full min-h-0 flex-col data-[state=active]:flex"
             >
-              <div className="flex shrink-0 items-center justify-between gap-3 rounded-[20px] border border-border/70 bg-muted/20 px-3 py-2">
-                <p className="text-sm font-semibold tracking-[-0.02em] text-foreground">
-                  {t('playground.text')}
-                </p>
-                <p className="shrink-0 whitespace-nowrap text-xs leading-4 text-muted-foreground">
+              <div className="flex shrink-0 items-center gap-2 border-b border-border/60 px-2.5 py-2">
+                <PresetRow
+                  label={t('playground.textPresetLabel')}
+                  presets={rec.textPresetsPg}
+                  activeId={rec.playgroundPresetTextId}
+                  onSelect={rec.selectPlaygroundTextPresetById}
+                  onSave={rec.openTextPresetDialog}
+                  disabled={rec.textConfigState !== 'ready'}
+                />
+                <p className="shrink-0 whitespace-nowrap font-mono text-[11px] text-muted-foreground">
                   {rec.selectedTypes.length} / {rec.entityTypes.length} {t('playground.selected')}
                 </p>
               </div>
@@ -177,17 +220,24 @@ export const PlaygroundUpload: FC<PlaygroundUploadProps> = ({ ctx }) => {
             </TabsContent>
             <TabsContent
               value="vision"
-              className="mt-0 h-full min-h-0 flex-col gap-2 p-2 pb-0 data-[state=active]:flex"
+              className="mt-0 h-full min-h-0 flex-col data-[state=active]:flex"
             >
-              <div className="flex shrink-0 items-center justify-between gap-3 rounded-[20px] border border-border/70 bg-muted/20 px-3 py-2">
-                <p className="text-sm font-semibold tracking-[-0.02em] text-foreground">
-                  {t('playground.vision')}
-                </p>
-                <p className="min-w-0 shrink truncate text-right text-xs leading-4 text-muted-foreground">
-                  {t('playground.ocrShort')} {rec.selectedOcrHasTypes.length} /{' '}
-                  {rec.pipelines.find((pipeline) => pipeline.mode === 'ocr_has')?.types.length ?? 0}
-                  <span className="mx-2 text-border">|</span>
-                  {t('playground.visualFeatureShort')} {selectedVisualTypeCount} / {visualTypeCount}
+              <div className="flex shrink-0 items-center gap-2 border-b border-border/60 px-2.5 py-2">
+                <PresetRow
+                  label={t('playground.visionPresetLabel')}
+                  presets={rec.visionPresetsPg}
+                  activeId={rec.playgroundPresetVisionId}
+                  onSelect={rec.selectPlaygroundVisionPresetById}
+                  onSave={rec.openVisionPresetDialog}
+                  disabled={rec.visionConfigState !== 'ready'}
+                />
+                <p
+                  className="min-w-0 shrink truncate text-right font-mono text-[11px] text-muted-foreground"
+                  title={`${t('playground.ocrShort')} ${rec.selectedOcrHasTypes.length}/${ocrTotal} | ${t('playground.visualFeatureShort')} ${selectedVisualTypeCount}/${visualTypeCount}`}
+                >
+                  {rec.selectedOcrHasTypes.length}/{ocrTotal}
+                  <span className="mx-1 text-border">|</span>
+                  {selectedVisualTypeCount}/{visualTypeCount}
                 </p>
               </div>
               <VisionPipelines rec={rec} />

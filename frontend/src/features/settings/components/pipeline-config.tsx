@@ -1,11 +1,11 @@
 // Copyright 2026 DataInfra-RedactionEverything Contributors
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { Plus, Search, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { PaginationRail } from '@/components/PaginationRail';
+import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { getSelectionToneClasses, type SelectionTone } from '@/ui/selectionPalette';
 import {
@@ -26,8 +26,6 @@ import {
 } from './pipeline-type-form';
 import { PipelineTypeCard } from './pipeline-type-card';
 import { PipelineTypeDialog } from './pipeline-type-dialog';
-
-const RECOGNITION_PAGE_SIZE = 9;
 
 type SettingsPipelineTab = Extract<PipelineMode, 'ocr_has' | 'visual_features'>;
 type DisplayPipelineType = PipelineTypeConfig & { pipelineMode: PipelineMode };
@@ -75,7 +73,7 @@ export function PipelineConfigPanel({
   const [dialogMode, setDialogMode] = useState<PipelineMode | null>(null);
   const [editing, setEditing] = useState<{ mode: string; type: PipelineTypeConfig } | null>(null);
   const [form, setForm] = useState<PipelineTypeForm>(() => emptyForm());
-  const [page, setPage] = useState(1);
+  const [query, setQuery] = useState('');
 
   const ocrPipeline = pipelines.find((pipeline) => pipeline.mode === 'ocr_has');
   const visualPipeline = pipelines.find((pipeline) => pipeline.mode === 'visual_features');
@@ -128,10 +126,9 @@ export function PipelineConfigPanel({
     if (!dialogMode || !form.name.trim()) return;
 
     const useVisualChecklist = dialogMode === 'visual_features';
-    const positiveRows =
-      useVisualChecklist
-        ? form.positivePrompts
-        : form.rulesText.split('\n').map((line) => emptyPromptRow(line));
+    const positiveRows = useVisualChecklist
+      ? form.positivePrompts
+      : form.rulesText.split('\n').map((line) => emptyPromptRow(line));
     const checklist = positiveRows
       .map((item) => item.text.trim())
       .filter(Boolean)
@@ -189,36 +186,41 @@ export function PipelineConfigPanel({
   const toneClasses = getSelectionToneClasses(tone);
   const displayName = imageModeActive ? imageLabel : ocrLabel;
   const activeCount = activePipeline?.types.length ?? 0;
-  const totalPages = Math.max(1, Math.ceil(activeCount / RECOGNITION_PAGE_SIZE));
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- resetting pagination when active tab changes
-    setPage(1);
-  }, [activeSub]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- clamping page to valid range when total changes
-    setPage((current) => Math.min(current, totalPages));
-  }, [totalPages]);
-
-  const visibleTypes = useMemo(() => {
+  const filteredTypes = useMemo(() => {
     if (!activePipeline) return [];
-    const start = (page - 1) * RECOGNITION_PAGE_SIZE;
-    return activePipeline.types.slice(start, start + RECOGNITION_PAGE_SIZE);
-  }, [activePipeline, page]);
+    const q = query.trim().toLowerCase();
+    if (!q) return activePipeline.types;
+    return activePipeline.types.filter(
+      (type) =>
+        type.name.toLowerCase().includes(q) ||
+        type.id.toLowerCase().includes(q) ||
+        (type.description ?? '').toLowerCase().includes(q),
+    );
+  }, [activePipeline, query]);
+
+  const hasFilter = query.trim().length > 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
       <div className="flex shrink-0 items-center gap-2">
-        <Tabs value={activeSub} onValueChange={(value) => setActiveSub(value as SettingsPipelineTab)}>
-          <TabsList className="rounded-xl border border-border/70 bg-muted/40 p-1">
+        <Tabs
+          value={activeSub}
+          onValueChange={(value) => {
+            setActiveSub(value as SettingsPipelineTab);
+            setQuery('');
+          }}
+        >
+          <TabsList>
             <TabsTrigger
               value="ocr_has"
               className="whitespace-nowrap"
               data-testid="pipeline-tab-ocr"
             >
               {ocrLabel}
-              <span className="ml-1 text-muted-foreground">({ocrPipeline?.types.length ?? 0})</span>
+              <span className="ml-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+                {ocrPipeline?.types.length ?? 0}
+              </span>
             </TabsTrigger>
             <TabsTrigger
               value="visual_features"
@@ -226,37 +228,58 @@ export function PipelineConfigPanel({
               data-testid="pipeline-tab-image"
             >
               {imageLabel}
-              <span className="ml-1 text-muted-foreground">
-                ({visualDisplayPipeline?.types.length ?? 0})
+              <span className="ml-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+                {visualDisplayPipeline?.types.length ?? 0}
               </span>
             </TabsTrigger>
           </TabsList>
         </Tabs>
       </div>
 
-      <div
-        className="page-surface rounded-[20px] border border-border/70 bg-card shadow-[var(--shadow-control)]"
-        data-testid="vision-pipeline-panel"
-      >
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-muted/20 px-4 py-2.5">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div
+          className="flex max-h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card"
+          data-testid="vision-pipeline-panel"
+        >
+        {/* Toolbar */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-border/80 px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
-            <span className={cn('size-2 shrink-0 rounded-full', toneClasses.dot)} />
-            <span className="truncate text-sm font-semibold tracking-normal">{displayName}</span>
-            <Badge
-              variant="secondary"
-              className={cn(
-                'border border-border/70 bg-background text-xs shadow-sm',
-                toneClasses.badgeText,
-              )}
-            >
-              {activeCount}
-            </Badge>
+            <span className={cn('size-1.5 shrink-0 rounded-full', toneClasses.dot)} />
+            <span className="truncate text-[13.5px] font-semibold tracking-tight text-foreground">
+              {displayName}
+            </span>
+            <span className="inline-flex items-center rounded-md border border-border/70 bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
+              {hasFilter ? `${filteredTypes.length} / ${activeCount}` : activeCount}
+            </span>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+
+          <div className="flex flex-wrap items-center gap-2">
+            {activeCount > 0 && (
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={t('settings.entityList.searchPlaceholder')}
+                  className="h-8 w-44 pl-8 pr-7 text-xs sm:w-56"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => setQuery('')}
+                    aria-label={t('settings.entityList.clearFilter')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    <X className="size-3" />
+                  </button>
+                )}
+              </div>
+            )}
+
             <Button
               size="sm"
               variant="outline"
-              className="h-8 whitespace-nowrap"
+              className="h-8 whitespace-nowrap text-xs"
               onClick={onReset}
               data-testid="reset-pipelines"
             >
@@ -264,50 +287,85 @@ export function PipelineConfigPanel({
             </Button>
             <Button
               size="sm"
-              className="h-8 whitespace-nowrap"
+              className="h-8 gap-1 whitespace-nowrap text-xs"
               onClick={() => openCreate(activeSub)}
               data-testid="add-pipeline-type"
             >
+              <Plus className="size-3.5" />
               {t('settings.addNew')}
             </Button>
           </div>
         </div>
 
-        <div className="page-surface-body flex overflow-hidden p-3">
-          {loading ? (
-            <div className="flex min-h-[240px] flex-1 items-center justify-center rounded-[20px] border border-dashed border-border/70 bg-muted/15 px-6 text-center">
-              <p className="text-sm text-muted-foreground">{t('settings.loadingPipeline')}</p>
-            </div>
-          ) : !activePipeline || activePipeline.types.length === 0 ? (
-            <div className="flex min-h-[240px] flex-1 items-center justify-center rounded-[20px] border border-dashed border-border/70 bg-muted/15 px-6 text-center">
-              <p className="text-sm text-muted-foreground">{t('settings.noTypeConfig')}</p>
-            </div>
-          ) : (
-            <div className="grid h-full min-h-0 w-full flex-1 grid-cols-1 grid-rows-3 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {visibleTypes.map((type) => (
-                <PipelineTypeCard
-                  key={`${type.pipelineMode}-${type.id}`}
-                  type={type}
-                  onEdit={() => openEdit(type.pipelineMode, type)}
-                  onDelete={() => onDeleteType(type.pipelineMode, type.id)}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-
-        {activeCount > 0 && (
-          <div className="page-surface-footer">
-            <PaginationRail
-              page={page}
-              pageSize={RECOGNITION_PAGE_SIZE}
-              totalItems={activeCount}
-              totalPages={totalPages}
-              onPageChange={setPage}
-              compact
-            />
+        {/* Table body */}
+        {loading ? (
+          <div className="flex min-h-[160px] items-center justify-center px-6 py-10 text-center">
+            <p className="text-sm text-muted-foreground">{t('settings.loadingPipeline')}</p>
+          </div>
+        ) : !activePipeline || activePipeline.types.length === 0 ? (
+          <div className="flex min-h-[160px] items-center justify-center px-6 py-10 text-center">
+            <p className="text-sm text-muted-foreground">{t('settings.noTypeConfig')}</p>
+          </div>
+        ) : filteredTypes.length === 0 ? (
+          <div className="flex min-h-[160px] flex-col items-center justify-center gap-2 px-6 py-10 text-center">
+            <p className="text-sm text-muted-foreground">
+              {t('settings.entityList.emptyFiltered')}
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 text-xs"
+              onClick={() => setQuery('')}
+            >
+              {t('settings.entityList.clearFilter')}
+            </Button>
+          </div>
+        ) : (
+          <div className="min-h-0 flex-1 overflow-auto">
+            <table className="w-full border-collapse text-left">
+              <thead className="sticky top-0 z-10 border-b border-border/80 bg-muted/45 backdrop-blur-sm">
+                <tr className="text-[11px] font-medium uppercase tracking-[0.04em] text-muted-foreground">
+                  <th className="w-[210px] px-4 py-2 font-medium sm:w-[250px]">
+                    {t('settings.entityList.colName')}
+                  </th>
+                  <th className="hidden w-[180px] px-3 py-2 font-medium md:table-cell">
+                    {t('settings.entityList.colConfig')}
+                  </th>
+                  <th className="px-3 py-2 font-medium">
+                    {t('settings.entityList.colRule')}
+                  </th>
+                  <th className="w-[88px] px-4 py-2 text-right font-medium">
+                    {t('settings.entityList.colActions')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {filteredTypes.map((type) => (
+                  <PipelineTypeCard
+                    key={`${type.pipelineMode}-${type.id}`}
+                    type={type}
+                    onEdit={() => openEdit(type.pipelineMode, type)}
+                    onDelete={() => onDeleteType(type.pipelineMode, type.id)}
+                  />
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
+
+        {/* Slim footer */}
+        {activeCount > 0 && (
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/70 bg-muted/20 px-4 py-2 text-[11.5px] text-muted-foreground">
+            <span className="tabular-nums">
+              {hasFilter
+                ? t('settings.entityList.summaryFiltered')
+                    .replace('{visible}', String(filteredTypes.length))
+                    .replace('{total}', String(activeCount))
+                : t('settings.entityList.summary').replace('{count}', String(activeCount))}
+            </span>
+          </div>
+        )}
+        </div>
       </div>
 
       <PipelineTypeDialog

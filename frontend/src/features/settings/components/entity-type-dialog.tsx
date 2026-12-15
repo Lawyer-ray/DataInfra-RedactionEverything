@@ -13,6 +13,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 
 interface EntityTypeForm {
@@ -131,6 +132,7 @@ export function EntityTypeDialog({
   const nameInputId = useId();
   const regexInputId = useId();
   const descriptionInputId = useId();
+  const corefInputId = useId();
 
   const setForm = useCallback(
     (next: SetStateAction<EntityTypeForm>) => {
@@ -231,6 +233,23 @@ export function EntityTypeDialog({
               rows={4}
               placeholder="可选。用于帮助模型理解这个识别项的语义边界。"
               data-testid="entity-type-description"
+            />
+          </div>
+
+          <div className="flex items-start justify-between gap-3 rounded-lg border border-border/70 px-3 py-2.5">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <Label htmlFor={corefInputId}>{t('settings.entityType.corefEnabled')}</Label>
+              <p className="text-xs leading-4 text-muted-foreground">
+                {t('settings.entityType.corefEnabledDesc')}
+              </p>
+            </div>
+            <Switch
+              id={corefInputId}
+              checked={form.coref_enabled}
+              onCheckedChange={(checked) =>
+                setForm((current) => ({ ...current, coref_enabled: checked }))
+              }
+              data-testid="entity-type-coref"
             />
           </div>
 

@@ -25,85 +25,53 @@ import type { usePlayground } from '../hooks/use-playground';
 type RecognitionCtx = ReturnType<typeof usePlayground>['recognition'];
 const DEFAULT_PRESET_VALUE = '__default__';
 
-export const PresetSelectors: FC<{
-  rec: RecognitionCtx;
-  disabledText: boolean;
-  disabledVision: boolean;
-}> = ({ rec, disabledText, disabledVision }) => {
-  const t = useT();
-
-  return (
-    <div className="flex flex-col gap-2.5">
-      <PresetRow
-        label={t('playground.textPresetLabel')}
-        presets={rec.textPresetsPg}
-        activeId={rec.playgroundPresetTextId}
-        onSelect={rec.selectPlaygroundTextPresetById}
-        onSave={rec.openTextPresetDialog}
-        saveLabel={t('playground.saveAsTextPreset')}
-        disabled={disabledText}
-      />
-      <PresetRow
-        label={t('playground.visionPresetLabel')}
-        presets={rec.visionPresetsPg}
-        activeId={rec.playgroundPresetVisionId}
-        onSelect={rec.selectPlaygroundVisionPresetById}
-        onSave={rec.openVisionPresetDialog}
-        saveLabel={t('playground.saveAsVisionPreset')}
-        disabled={disabledVision}
-      />
-    </div>
-  );
-};
-
-const PresetRow: FC<{
+/** 一行：清单下拉 + 另存为。当前 tab 已经表明是文本还是图像，不再重复写“文本配置清单”。 */
+export const PresetRow: FC<{
   label: string;
   presets: { id: string; name: string; kind?: string }[];
   activeId: string | null;
   onSelect: (id: string) => void;
   onSave: () => void;
-  saveLabel: string;
   disabled: boolean;
-}> = ({ label, presets, activeId, onSelect, onSave, saveLabel, disabled }) => {
+}> = ({ label, presets, activeId, onSelect, onSave, disabled }) => {
   const t = useT();
 
   return (
-    <div className="flex flex-col gap-1">
-      <span className="text-[11px] font-medium text-muted-foreground">{label}</span>
-      <div className="flex min-w-0 items-center gap-2">
-        <Select
-          value={activeId ?? DEFAULT_PRESET_VALUE}
-          onValueChange={(value) => onSelect(value === DEFAULT_PRESET_VALUE ? '' : value)}
-          disabled={disabled}
+    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+      <Select
+        value={activeId ?? DEFAULT_PRESET_VALUE}
+        onValueChange={(value) => onSelect(value === DEFAULT_PRESET_VALUE ? '' : value)}
+        disabled={disabled}
+      >
+        <SelectTrigger
+          aria-label={label}
+          className="h-8 min-w-0 flex-1 rounded-lg border-border/70 px-2.5 text-xs"
+          data-testid="playground-preset-select"
         >
-          <SelectTrigger
-            className="h-9 min-w-0 flex-1 rounded-xl border-border/70 px-3 text-xs"
-            data-testid="playground-preset-select"
-          >
-            <SelectValue placeholder={t('playground.defaultPreset')} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              <SelectItem value={DEFAULT_PRESET_VALUE}>{t('playground.defaultPreset')}</SelectItem>
-              {presets.map((preset) => (
-                <SelectItem key={preset.id} value={preset.id}>
-                  {preset.name}
-                  {preset.kind === 'full' ? ` (${t('playground.fullPreset')})` : ''}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-9 shrink-0 rounded-xl px-3 text-xs"
-          onClick={() => void onSave()}
-          disabled={disabled}
-        >
-          {saveLabel}
-        </Button>
-      </div>
+          <SelectValue placeholder={t('playground.defaultPreset')} />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            <SelectItem value={DEFAULT_PRESET_VALUE}>{t('playground.defaultPreset')}</SelectItem>
+            {presets.map((preset) => (
+              <SelectItem key={preset.id} value={preset.id}>
+                {preset.name}
+                {preset.kind === 'full' ? ` (${t('playground.fullPreset')})` : ''}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+      <Button
+        variant="outline"
+        size="sm"
+        className="h-8 shrink-0 rounded-lg border-border/70 px-2 text-xs text-muted-foreground hover:text-foreground"
+        onClick={() => void onSave()}
+        disabled={disabled}
+        title={label}
+      >
+        {t('playground.presetSave')}
+      </Button>
     </div>
   );
 };

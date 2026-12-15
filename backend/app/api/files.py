@@ -598,6 +598,7 @@ async def hybrid_ner_extract(
             file_id,
             entity_type_ids=request.entity_type_ids,
             owner_id=owner_id,
+            coref_enabled=request.coref_enabled,
         )
     except ValueError as exc:
         detail = str(exc)

@@ -1,6 +1,6 @@
 // Copyright 2026 DataInfra-RedactionEverything Contributors
 
-import { ArrowLeftRight, ArrowRight, ChevronDown, ChevronRight, Download, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, ChevronRight, Download, Trash2 } from 'lucide-react';
 import { memo, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -224,7 +224,7 @@ function buildHistoryReviewAction(
 const HISTORY_ACTION_ICON_BTN_BASE = 'size-7 rounded-lg shadow-none hover:translate-y-0';
 export const historyGridStyle: CSSProperties = {
   gridTemplateColumns:
-    '32px minmax(220px,1.5fr) minmax(150px,0.72fr) minmax(52px,0.28fr) minmax(152px,0.78fr) minmax(124px,0.62fr) minmax(72px,0.36fr) minmax(58px,0.3fr) minmax(58px,0.3fr) minmax(58px,0.3fr)',
+    '32px minmax(220px,1.5fr) minmax(150px,0.72fr) minmax(52px,0.28fr) minmax(152px,0.78fr) minmax(124px,0.62fr) minmax(58px,0.3fr) minmax(58px,0.3fr) minmax(58px,0.3fr)',
   columnGap: '10px',
 };
 
@@ -317,9 +317,20 @@ export const HistoryDataRow = memo(function HistoryDataRow({
                 {t('history.tab.playground')}
               </Badge>
             )}
-            <p className="min-w-0 truncate text-sm font-medium" title={row.original_filename}>
-              {row.original_filename}
-            </p>
+            {reviewAction.kind === 'link' ? (
+              <Link
+                to={reviewAction.to}
+                className="min-w-0 truncate text-sm font-medium text-foreground transition-colors hover:text-primary hover:underline"
+                title={row.original_filename}
+                data-testid={`continue-review-${row.file_id}`}
+              >
+                {row.original_filename}
+              </Link>
+            ) : (
+              <p className="min-w-0 truncate text-sm font-medium" title={row.original_filename}>
+                {row.original_filename}
+              </p>
+            )}
           </div>
         </div>
 
@@ -363,23 +374,6 @@ export const HistoryDataRow = memo(function HistoryDataRow({
           {formatCreatedAt(row.created_at)}
         </div>
 
-        <div className="jobs-action-cell">
-          {reviewAction.kind === 'link' && (
-            <Button
-              variant="outline"
-              size="icon"
-              className={cn(actionIconBtnBase, 'bg-background hover:bg-muted')}
-              title={t('history.continueReview')}
-              aria-label={t('history.continueReview')}
-              asChild
-            >
-              <Link to={reviewAction.to} data-testid={`continue-review-${row.file_id}`}>
-                <ArrowRight data-icon="inline-end" />
-              </Link>
-            </Button>
-          )}
-          {reviewAction.kind !== 'link' ? actionPlaceholder : null}
-        </div>
         <div className="jobs-action-cell">
           {row.has_output && (
             <Button
@@ -546,9 +540,20 @@ export const HistoryBatchRow = memo(function HistoryBatchRow({
               )}
             </Button>
             <div className="flex min-w-0 items-center gap-2">
-              <p className="min-w-0 truncate text-sm font-semibold" title={batchTitle}>
-                {batchLabel}
-              </p>
+              {reviewAction?.kind === 'link' ? (
+                <Link
+                  to={reviewAction.to}
+                  className="min-w-0 truncate text-sm font-semibold text-foreground transition-colors hover:text-primary hover:underline"
+                  title={batchTitle}
+                  data-testid={`continue-review-batch-${group.id}`}
+                >
+                  {batchLabel}
+                </Link>
+              ) : (
+                <p className="min-w-0 truncate text-sm font-semibold" title={batchTitle}>
+                  {batchLabel}
+                </p>
+              )}
               <span className="shrink-0 rounded-full border border-border/70 bg-background/70 px-2 py-0.5 text-2xs font-medium text-muted-foreground">
                 {batchCountLabel}
               </span>
@@ -591,23 +596,6 @@ export const HistoryBatchRow = memo(function HistoryBatchRow({
           {formatCreatedAt(latestCreatedAt)}
         </div>
 
-        <div className="jobs-action-cell">
-          {reviewAction?.kind === 'link' && (
-            <Button
-              variant="outline"
-              size="icon"
-              className={cn(actionIconBtnBase, 'bg-background hover:bg-muted')}
-              title={t('history.continueReview')}
-              aria-label={t('history.continueReview')}
-              asChild
-            >
-              <Link to={reviewAction.to} data-testid={`continue-review-batch-${group.id}`}>
-                <ArrowRight data-icon="inline-end" />
-              </Link>
-            </Button>
-          )}
-          {reviewAction?.kind !== 'link' ? actionPlaceholder : null}
-        </div>
         <div className="jobs-action-cell">{actionPlaceholder}</div>
         <div className="jobs-action-cell">{actionPlaceholder}</div>
         <div className="jobs-action-cell">

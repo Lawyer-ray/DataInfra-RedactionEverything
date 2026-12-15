@@ -49,6 +49,7 @@ export interface BoundingBox {
   page?: number;
   type: string;
   text?: string;
+  coref_id?: string | null;
   selected: boolean;
   confidence?: number;
   source?: 'ocr_has' | 'visual_features' | 'manual';
@@ -127,6 +128,8 @@ export interface NerResponse {
 export interface RedactionResult {
   entity_map: Record<string, string>;
   redacted_count: number;
+  deleted_pages?: number[];
+  output_page_count?: number | null;
 }
 
 /** POST /api/v1/redaction/:id/vision */

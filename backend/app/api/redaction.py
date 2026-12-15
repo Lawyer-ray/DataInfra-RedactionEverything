@@ -45,7 +45,7 @@ async def execute_redaction(
 
     根据提供的实体列表和配置，对文档进行匿名化处理
     - 文本类文档: 替换敏感文本
-    - 图片类文档: 对敏感区域执行马赛克、模糊或纯色遮罩
+    - 图片类文档: 对敏感区域执行马赛克、模糊、纯色遮罩或涂黑
     """
     scoped_idempotency_key = f"{owner_id}:{x_idempotency_key}" if x_idempotency_key else None
     cached = check_idempotency(scoped_idempotency_key)
@@ -145,6 +145,7 @@ async def detect_sensitive_regions(
             page=page,
             selected_ocr_has_types=request.selected_ocr_has_types if request else None,
             selected_visual_feature_types=request.selected_visual_feature_types if request else None,
+            coref_enabled=request.coref_enabled if request else None,
             has_request=request is not None,
             force=force,
             include_result_image=include_result_image,

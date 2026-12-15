@@ -5,11 +5,13 @@ import { memo, useEffect, useState } from 'react';
 import { useT } from '@/i18n';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Switch } from '@/components/ui/switch';
 import { buildDefaultPipelineCoverage } from '@/services/defaultRedactionPreset';
 
 import { useBatchWizardContext } from '../batch-wizard-context';
 import type { PreviewGroup } from './batch-step1-preview';
 import { BatchStep1PresetCards } from './batch-step1-preset-cards';
+import { BatchStep1BidCard } from './batch-step1-bid-card';
 import { BatchStep1PreviewCards } from './batch-step1-preview';
 import { BatchStep1Footer } from './batch-step1-footer';
 
@@ -46,9 +48,8 @@ function BatchStep1ConfigInner() {
   }, [cfg.executionDefault, jobConfigLocked, setCfg]);
 
   const textRedactionMode = cfg.replacementMode ?? 'structured';
-  const imageRedactionMethod = cfg.imageRedactionMethod ?? 'mosaic';
+  const imageRedactionMethod = cfg.imageRedactionMethod ?? 'blackout';
   const imageRedactionStrength = cfg.imageRedactionStrength ?? 75;
-  const imageFillColor = cfg.imageFillColor ?? '#000000';
   const textPresetName =
     textPresets.find((preset) => preset.id === cfg.presetTextId)?.name ??
     t('batchWizard.step1.defaultPreset');
@@ -117,23 +118,20 @@ function BatchStep1ConfigInner() {
         ? t('batchWizard.step1.textMethodMask')
         : t('batchWizard.step1.textMethodStructured');
   const imageMethodLabel =
-    imageRedactionMethod === 'blur'
-      ? t('batchWizard.step1.imageMethodBlur')
-      : imageRedactionMethod === 'fill'
-        ? t('batchWizard.step1.imageMethodFill')
+    imageRedactionMethod === 'blackout'
+      ? t('batchWizard.step1.imageMethodBlackout')
+      : imageRedactionMethod === 'blur'
+        ? t('batchWizard.step1.imageMethodBlur')
         : t('batchWizard.step1.imageMethodMosaic');
   const imageMethodHint =
-    imageRedactionMethod === 'blur'
-      ? t('batchWizard.step1.imageMethodBlurHint')
-      : imageRedactionMethod === 'fill'
-        ? t('batchWizard.step1.imageMethodFillHint')
+    imageRedactionMethod === 'blackout'
+      ? t('batchWizard.step1.imageMethodBlackoutHint')
+      : imageRedactionMethod === 'blur'
+        ? t('batchWizard.step1.imageMethodBlurHint')
         : t('batchWizard.step1.imageMethodMosaicHint');
   const imageDetailPills =
-    imageRedactionMethod === 'fill'
-      ? [
-          `${t('batchWizard.step1.currentImageMethod')}${imageMethodLabel}`,
-          `${t('batchWizard.step1.currentImageColor')}${imageFillColor.toUpperCase()}`,
-        ]
+    imageRedactionMethod === 'blackout'
+      ? [`${t('batchWizard.step1.currentImageMethod')}${imageMethodLabel}`]
       : [
           `${t('batchWizard.step1.currentImageMethod')}${imageMethodLabel}`,
           `${t('batchWizard.step1.currentImageStrength')}${imageRedactionStrength}%`,
@@ -222,40 +220,64 @@ function BatchStep1ConfigInner() {
           </div>
         )}
 
-        <BatchStep1PresetCards
-          mode={mode}
-          cfg={cfg}
-          setCfg={setCfg}
-          disabled={jobConfigLocked}
-          textPresets={textPresets}
-          visionPresets={visionPresets}
-          onBatchTextPresetChange={onBatchTextPresetChange}
-          onBatchVisionPresetChange={onBatchVisionPresetChange}
-          textRedactionMode={textRedactionMode}
-          textModeLabel={textModeLabel}
-          imageRedactionMethod={imageRedactionMethod}
-          imageMethodLabel={imageMethodLabel}
-          imageMethodHint={imageMethodHint}
-          imageRedactionStrength={imageRedactionStrength}
-          imageFillColor={imageFillColor}
-          defaultTextSummary={defaultTextSummary}
-          defaultVisionSummary={defaultVisionSummary}
-          defaultVisionExcludedSummary={defaultVisionExcludedSummary}
-        />
-
-        <div className="shrink-0">
-          <BatchStep1PreviewCards
-            mode={mode}
-            textPreviewGroups={textPreviewGroups}
-            imagePreviewGroups={imagePreviewGroups}
-            textPresetName={textPresetName}
-            visionPresetName={visionPresetName}
-            textModeLabel={textModeLabel}
-            imageDetailPills={imageDetailPills}
-            previewDialog={previewDialog}
-            setPreviewDialog={setPreviewDialog}
+        <div className="flex shrink-0 items-center justify-between gap-3 rounded-xl border border-border/70 !bg-white px-2.5 py-2">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-foreground">
+              {t('batchWizard.step1.corefEnabled')}
+            </p>
+            <p className="text-[11px] leading-4 text-muted-foreground">
+              {t('batchWizard.step1.corefEnabledDesc')}
+            </p>
+          </div>
+          <Switch
+            checked={cfg.corefEnabled !== false}
+            onCheckedChange={(checked) =>
+              setCfg((current) => ({ ...current, corefEnabled: checked }))
+            }
+            disabled={jobConfigLocked}
+            data-testid="batch-coref-toggle"
           />
         </div>
+
+        {mode === 'bid' ? (
+          <BatchStep1BidCard cfg={cfg} setCfg={setCfg} disabled={jobConfigLocked} />
+        ) : (
+          <>
+            <BatchStep1PresetCards
+              mode={mode}
+              cfg={cfg}
+              setCfg={setCfg}
+              disabled={jobConfigLocked}
+              textPresets={textPresets}
+              visionPresets={visionPresets}
+              onBatchTextPresetChange={onBatchTextPresetChange}
+              onBatchVisionPresetChange={onBatchVisionPresetChange}
+              textRedactionMode={textRedactionMode}
+              textModeLabel={textModeLabel}
+              imageRedactionMethod={imageRedactionMethod}
+              imageMethodLabel={imageMethodLabel}
+              imageMethodHint={imageMethodHint}
+              imageRedactionStrength={imageRedactionStrength}
+              defaultTextSummary={defaultTextSummary}
+              defaultVisionSummary={defaultVisionSummary}
+              defaultVisionExcludedSummary={defaultVisionExcludedSummary}
+            />
+
+            <div className="shrink-0">
+              <BatchStep1PreviewCards
+                mode={mode}
+                textPreviewGroups={textPreviewGroups}
+                imagePreviewGroups={imagePreviewGroups}
+                textPresetName={textPresetName}
+                visionPresetName={visionPresetName}
+                textModeLabel={textModeLabel}
+                imageDetailPills={imageDetailPills}
+                previewDialog={previewDialog}
+                setPreviewDialog={setPreviewDialog}
+              />
+            </div>
+          </>
+        )}
       </CardContent>
 
       <BatchStep1Footer

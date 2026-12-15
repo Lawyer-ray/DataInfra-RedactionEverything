@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   CheckCircle2,
+  FileText,
   Files,
   History,
   ListChecks,
@@ -42,6 +43,16 @@ const PRIMARY_MODE: ModeCard = {
   tagKeys: ['batchHub.mode.smart.tag1', 'batchHub.mode.text.tag1', 'batchHub.mode.image.tag1'],
   summaryKey: 'batchHub.mode.smart.summaryValue',
   testId: 'batch-launch-smart',
+};
+
+const BID_MODE: ModeCard = {
+  mode: 'bid',
+  icon: FileText,
+  titleKey: 'batchHub.mode.bid.title',
+  descKey: 'batchHub.mode.bid.desc',
+  tagKeys: ['batchHub.mode.bid.tag1', 'batchHub.mode.bid.tag2', 'batchHub.mode.bid.tag3'],
+  summaryKey: 'batchHub.mode.bid.summaryValue',
+  testId: 'batch-launch-bid',
 };
 
 function getLocalCopy(
@@ -85,21 +96,28 @@ export function BatchHub() {
     locale === 'zh'
       ? '\u5927\u591a\u6570\u7528\u6237\u5e94\u5148\u4ece\u878d\u5408\u6587\u4ef6\u5f00\u59cb\u3002'
       : 'Most users should start with mixed-file batches.';
+  const bidTitle = getLocalCopy(t, locale, 'batchHub.mode.bid.title', {
+    en: 'Bid mode',
+    zh: '\u6295\u6807\u6a21\u5f0f',
+  });
+  const bidDesc = getLocalCopy(t, locale, 'batchHub.mode.bid.desc', {
+    en: 'For bidding contracts: drop cover + supervision card pages, redact all sensitive content except the Party B law firm.',
+    zh: '\u9002\u7528\u4e8e\u6295\u6807\u5408\u540c\uff1a\u81ea\u52a8\u5220\u9664\u5c01\u9762\u9875\u4e0e\u672b\u9875\u76d1\u7763\u8bc4\u4ef7\u5361\uff0c\u9664\u4e59\u65b9\u5f8b\u6240\u5916\u5168\u91cf\u8131\u654f\u3002',
+  });
 
   return (
     <div className="saas-page flex h-full min-h-0 overflow-hidden bg-background">
       <div className="page-shell-narrow !max-w-[min(100%,2048px)] !px-3 !py-3 sm:!px-4 2xl:!px-5">
         <div className="page-stack gap-3 overflow-hidden">
-          <section className="saas-panel flex shrink-0 flex-nowrap items-start justify-between gap-3 rounded-[20px] border-border/70 bg-card/95 p-3 shadow-[var(--shadow-control)]">
-            <div className="flex min-w-0 flex-col items-start gap-1.5">
-              <span className="saas-kicker">{t('batchHub.kicker')}</span>
+          <section className="flex shrink-0 flex-wrap items-end justify-between gap-3">
+            <div className="flex min-w-0 flex-col items-start gap-1">
               <h1
-                className="truncate text-2xl font-semibold tracking-tight text-foreground"
+                className="truncate text-[21px] font-semibold leading-tight tracking-[-0.03em] text-foreground"
                 data-testid="batch-hub-title"
               >
                 {t('batchHub.title')}
               </h1>
-              <p className="max-w-4xl text-sm leading-6 text-muted-foreground">
+              <p className="max-w-4xl text-[13px] text-muted-foreground">
                 {t('batchHub.desc')}
               </p>
             </div>
@@ -107,22 +125,22 @@ export function BatchHub() {
               <Button
                 variant="outline"
                 size="sm"
-                className="h-9 rounded-xl whitespace-nowrap"
+                className="whitespace-nowrap"
                 asChild
               >
                 <Link to="/jobs">
-                  <ListChecks className="mr-2 size-4" />
+                  <ListChecks className="size-3.5" />
                   {t('batchHub.jobCenter')}
                 </Link>
               </Button>
               <Button
                 variant="outline"
                 size="sm"
-                className="h-9 rounded-xl whitespace-nowrap"
+                className="whitespace-nowrap"
                 asChild
               >
                 <Link to="/history">
-                  <History className="mr-2 size-4" />
+                  <History className="size-3.5" />
                   {t('batchHub.history')}
                 </Link>
               </Button>
@@ -162,6 +180,16 @@ export function BatchHub() {
               liveBlocked={batchEntryBlocked}
               liveBlockedReason={getBlockedReason('smart')}
               onOpenLive={() => openBatch('smart')}
+              onOpenPreview={() => openPreview('smart')}
+            />
+            <PrimaryBatchEntry
+              item={BID_MODE}
+              title={bidTitle}
+              desc={bidDesc}
+              journeyNote={t('batchHub.mode.bid.note')}
+              liveBlocked={batchEntryBlocked}
+              liveBlockedReason={getBlockedReason('bid')}
+              onOpenLive={() => openBatch('bid')}
               onOpenPreview={() => openPreview('smart')}
             />
             <BatchHubJobList
@@ -226,56 +254,52 @@ function JourneyRail({ locale }: { locale: Locale }) {
         ];
 
   return (
-    <Card
-      className="page-surface !flex-none border-border/70 shadow-[var(--shadow-control)]"
+    <div
+      className="grid shrink-0 overflow-hidden rounded-xl border border-border bg-card sm:grid-cols-3"
       data-testid="batch-journey-rail"
     >
-      <CardContent className="grid gap-2 p-3 sm:grid-cols-3">
-        {copy.map(({ title, desc, cta, href, Icon }, index) => {
-          const active = index === copy.length - 1;
+      {copy.map(({ title, desc, cta, href, Icon }, index) => {
+        const active = index === copy.length - 1;
 
-          return (
-            <div
-              key={title}
-              className={`grid min-h-[4.25rem] grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border px-3 py-2 ${
-                active ? 'border-foreground bg-muted/50' : 'border-border/70 bg-background/70'
+        return (
+          <div
+            key={title}
+            className={`grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-2.5 border-b border-border px-3.5 py-2.5 last:border-b-0 sm:border-b-0 sm:border-r sm:last:border-r-0 ${
+              active ? 'bg-secondary/55' : 'bg-card'
+            }`}
+          >
+            <span
+              className={`flex size-7 items-center justify-center rounded-md ${
+                active ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground'
               }`}
             >
-              <span
-                className={`flex size-9 items-center justify-center rounded-xl ${
-                  active ? 'bg-foreground text-background' : 'bg-muted text-foreground'
-                }`}
-              >
-                <Icon className="size-4" />
-              </span>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-muted-foreground">
-                    {String(index + 1).padStart(2, '0')}
-                  </span>
-                  <span className="truncate text-sm font-semibold">{title}</span>
-                </div>
-                <p className="mt-0.5 truncate text-xs leading-5 text-muted-foreground" title={desc}>
-                  {desc}
-                </p>
+              <Icon className="size-3.5" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  {String(index + 1).padStart(2, '0')}
+                </span>
+                <span className="truncate text-xs font-semibold text-foreground">{title}</span>
               </div>
-              {href ? (
-                <Button variant="ghost" size="sm" className="h-8 rounded-lg px-2 text-xs" asChild>
-                  <Link to={href}>
-                    {cta}
-                    <ArrowRight className="ml-1 size-3.5" />
-                  </Link>
-                </Button>
-              ) : (
-                <Badge variant="secondary" className="rounded-full px-2.5 py-0.5">
-                  {cta}
-                </Badge>
-              )}
+              <p className="mt-0.5 truncate text-[11px] text-muted-foreground" title={desc}>
+                {desc}
+              </p>
             </div>
-          );
-        })}
-      </CardContent>
-    </Card>
+            {href ? (
+              <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" asChild>
+                <Link to={href}>
+                  {cta}
+                  <ArrowRight className="size-3" />
+                </Link>
+              </Button>
+            ) : (
+              <Badge variant="secondary">{cta}</Badge>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -303,32 +327,20 @@ function PrimaryBatchEntry({
   const blockedReasonId = `${item.testId}-blocked-reason`;
 
   return (
-    <Card className="page-surface !flex-none overflow-hidden border-border/70 shadow-[var(--shadow-md)]">
-      <CardContent className="grid gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-end">
-        <div className="min-w-0 space-y-3">
+    <Card className="page-surface !flex-none overflow-hidden">
+      <CardContent className="grid gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-end">
+        <div className="min-w-0 space-y-2.5">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl border border-foreground bg-foreground text-background">
-              <Icon className="size-6" />
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary text-foreground">
+              <Icon className="size-4" />
             </span>
-            <div className="min-w-0 space-y-1.5">
+            <div className="min-w-0 space-y-0.5">
               <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="truncate text-lg font-semibold leading-6" title={title}>
+                <CardTitle className="truncate text-sm font-semibold leading-5" title={title}>
                   {title}
                 </CardTitle>
-                <Badge
-                  variant="secondary"
-                  className="shrink-0 rounded-full px-2.5 py-0.5"
-                >
-                  {t('batchHub.liveBadge')}
-                </Badge>
-                {liveBlocked ? (
-                  <Badge
-                    variant="outline"
-                    className="shrink-0 rounded-full px-2.5 py-0.5"
-                  >
-                    {t('batchHub.demoBadge')}
-                  </Badge>
-                ) : null}
+                <Badge variant="secondary">{t('batchHub.liveBadge')}</Badge>
+                {liveBlocked ? <Badge variant="outline">{t('batchHub.demoBadge')}</Badge> : null}
               </div>
               <CardDescription className="text-xs leading-5" title={t(item.summaryKey)}>
                 {t(item.summaryKey)}
@@ -336,20 +348,14 @@ function PrimaryBatchEntry({
             </div>
           </div>
 
-          <p className="max-w-3xl text-sm leading-6 text-muted-foreground" title={desc}>
+          <p className="max-w-3xl text-xs leading-5 text-muted-foreground" title={desc}>
             {desc}
           </p>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary" className="rounded-full px-2.5 py-0.5">
-              {journeyNote}
-            </Badge>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant="secondary">{journeyNote}</Badge>
             {item.tagKeys.map((tagKey) => (
-              <Badge
-                key={tagKey}
-                variant="outline"
-                className="rounded-full px-2.5 py-0.5 whitespace-nowrap"
-              >
+              <Badge key={tagKey} variant="outline" className="whitespace-nowrap">
                 {t(tagKey)}
               </Badge>
             ))}
@@ -368,7 +374,7 @@ function PrimaryBatchEntry({
           ) : null}
           <Button
             variant="default"
-            className="w-full justify-between rounded-xl whitespace-nowrap"
+            className="w-full justify-between whitespace-nowrap"
             onClick={onOpenLive}
             disabled={liveBlocked}
             aria-describedby={liveBlockedReason ? blockedReasonId : undefined}
@@ -376,18 +382,18 @@ function PrimaryBatchEntry({
             data-testid={item.testId}
           >
             <span className="truncate">{title}</span>
-            <ArrowRight className="size-4" />
+            <ArrowRight className="size-3.5" />
           </Button>
           {liveBlocked ? (
             <Button
               size="sm"
-              variant="ghost"
-              className="h-9 w-full justify-between rounded-xl whitespace-nowrap"
+              variant="outline"
+              className="w-full justify-between whitespace-nowrap"
               onClick={onOpenPreview}
               data-testid={`${item.testId}-preview`}
             >
               {t('batchHub.demoCta')}
-              <ArrowRight className="size-4" />
+              <ArrowRight className="size-3.5" />
             </Button>
           ) : null}
         </div>

@@ -13,6 +13,7 @@ from collections.abc import Callable
 from typing import Any
 
 from app.core.config import settings
+from app.services import runtime_profile_service
 from app.services.ocr_has_vision_service import OCRTextBlock
 from app.services.vision.has_text_payload import (
     _build_has_text_payload,
@@ -23,8 +24,6 @@ from app.services.vision.has_text_payload import (
     _filter_blocks_for_has_text,
     _item_query_labels,
 )
-from app.services.vision.ocr_entity_match import _is_isolated_token_occurrence
-from app.services.vision.ocr_table_semantics import _block_search_text
 from app.services.vision.ocr_cache import (
     _add_has_text_duration,
     _begin_has_text_ner_inflight,
@@ -34,6 +33,9 @@ from app.services.vision.ocr_cache import (
     _has_text_ner_inflight_key,
     _record_has_text_metric,
 )
+from app.services.vision.ocr_credit_code import normalize_credit_code_candidate
+from app.services.vision.ocr_entity_match import _is_isolated_token_occurrence
+from app.services.vision.ocr_table_semantics import _block_search_text
 from app.services.vision.ocr_tuning import (
     _BRIDGE_PAYLOAD_MAX_CHARS,
     _NER_DEFAULT_MIN_LEN,
@@ -611,7 +613,7 @@ async def run_has_text_analysis(
                 compact_value = _compact_text(value)
                 if compact_value and len(compact_value) >= value_min_len:
                     consumed_values.append(compact_value)
-        smart_residual_gate = bool(getattr(settings, "HAS_VISION_SMART_RESIDUAL_GATE", False))
+        smart_residual_gate = runtime_profile_service.effective_flag("has_vision_smart_residual_gate")
         if smart_residual_gate:
             min_blocks = int(getattr(settings, "HAS_VISION_RESIDUAL_DILUTION_MIN_BLOCKS", 45) or 45)
             min_chars = int(getattr(settings, "HAS_VISION_RESIDUAL_DILUTION_MIN_CHARS", 1100) or 1100)
@@ -695,6 +697,12 @@ async def run_has_text_analysis(
                     text = _compact_text(text)
                 if not text:
                     continue
+                if normalized_type == "CREDIT_CODE":
+                    credit_code = normalize_credit_code_candidate(text)
+                    if not credit_code:
+                        logger.info("HaS dropped non-credit-code value from CREDIT_CODE: %r", entity_text)
+                        continue
+                    text = credit_code
                 if len(text) < min_len:
                     # Below-min-length values (e.g. 性别 男) are kept: the
                     # matcher attaches them only by block equality or isolated

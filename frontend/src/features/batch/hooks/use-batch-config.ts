@@ -29,6 +29,8 @@ import {
   fetchRecognitionPresets,
 } from '@/services/recognition-config';
 import { localizePresetName } from '@/features/settings/lib/redaction-display';
+import { fetchBidConfig } from '@/services/bidApi';
+import { formatBidLawFirmNames, parseBidLawFirmNames } from '@/utils/bidMode';
 import {
   previewBatchConfig,
   previewPipelines,
@@ -117,10 +119,12 @@ export function useBatchConfig(
         const presetFetch = fetchRecognitionPresets()
           .then((value) => ({ ok: true as const, value }))
           .catch(() => ({ ok: false as const, value: [] as RecognitionPreset[] }));
-        const [types, pipes, presetResult] = await Promise.all([
+        const bidConfigFetch = fetchBidConfig().catch(() => null);
+        const [types, pipes, presetResult, bidConfig] = await Promise.all([
           fetchRecognitionEntityTypes(true, 25_000),
           fetchRecognitionPipelines(25_000) as Promise<PipelineCfg[]>,
           presetFetch,
+          bidConfigFetch,
         ]);
         if (cancelled) return;
         setTextTypes(types);
@@ -194,13 +198,33 @@ export function useBatchConfig(
           ocrHasTypes: ocrHas,
           visualFeatureTypes: visualFeatures,
           replacementMode: persisted?.replacementMode ?? 'structured',
-          imageRedactionMethod: persisted?.imageRedactionMethod ?? 'mosaic',
+          imageRedactionMethod:
+            persisted?.imageRedactionMethod === 'mosaic' ||
+            persisted?.imageRedactionMethod === 'blur'
+              ? persisted.imageRedactionMethod
+              : 'blackout',
           imageRedactionStrength: persisted?.imageRedactionStrength ?? 75,
-          imageFillColor: persisted?.imageFillColor ?? '#000000',
+          corefEnabled: persisted?.corefEnabled !== false,
+          bidMode: mode === 'bid',
+          bidKeepNamesText: persisted?.bidKeepNamesText?.trim()
+            ? persisted.bidKeepNamesText
+            : formatBidLawFirmNames(bidConfig?.law_firm_names ?? []),
           presetTextId: null,
           presetVisionId: null,
           executionDefault: persisted?.executionDefault === 'local' ? 'local' : 'queue',
         };
+
+        if (mode === 'bid') {
+          // 投标模式正文页整页遮盖：识别只需产出 OCR 文本/坐标与页文本，使用默认识别项即可。
+          next = {
+            ...next,
+            selectedEntityTypeIds: defaultTextTypeIds,
+            ocrHasTypes: defaultOcrHasTypeIds,
+            visualFeatureTypes: defaultVisualFeatureTypeIds,
+            presetTextId: null,
+            presetVisionId: null,
+          };
+        }
 
         const bridgeTextId = getActivePresetTextId();
         const bridgeVisionId = getActivePresetVisionId();
@@ -216,9 +240,11 @@ export function useBatchConfig(
         const pv = visionPresetCandidates
           .map((id) => presetList.find((x) => x.id === id && presetAppliesVision(x)))
           .find(Boolean);
-        if (pt) next = { ...next, ...applyFetchedTextPresetWithFallback(pt), presetTextId: pt.id };
-        if (pv)
-          next = { ...next, ...applyFetchedVisionPresetWithFallback(pv), presetVisionId: pv.id };
+        if (mode !== 'bid') {
+          if (pt) next = { ...next, ...applyFetchedTextPresetWithFallback(pt), presetTextId: pt.id };
+          if (pv)
+            next = { ...next, ...applyFetchedVisionPresetWithFallback(pv), presetVisionId: pv.id };
+        }
         setCfg(next);
       } catch {
         setMsg({ text: t('batchWizard.waitConfig'), tone: 'err' });
@@ -308,6 +334,9 @@ export function useBatchConfig(
 
   const isStep1Complete = useMemo(() => {
     if (!confirmStep1 || !configLoaded) return false;
+    if (mode === 'bid') {
+      return parseBidLawFirmNames(cfg.bidKeepNamesText || '').length > 0;
+    }
     const anyTextSelected = cfg.selectedEntityTypeIds.length > 0;
     const anyVisionSelected =
       cfg.ocrHasTypes.length > 0 ||
@@ -317,6 +346,7 @@ export function useBatchConfig(
     return anyTextSelected || anyVisionSelected;
   }, [
     configLoaded,
+    cfg.bidKeepNamesText,
     cfg.selectedEntityTypeIds,
     cfg.ocrHasTypes,
     cfg.visualFeatureTypes,
@@ -327,6 +357,7 @@ export function useBatchConfig(
   // Preset change handlers
   const onBatchTextPresetChange = useCallback(
     (id: string) => {
+      if (mode === 'bid') return;
       if (!id) {
         setActivePresetTextId(null);
         setCfg((c) => ({
@@ -365,6 +396,7 @@ export function useBatchConfig(
 
   const onBatchVisionPresetChange = useCallback(
     (id: string) => {
+      if (mode === 'bid') return;
       if (!id) {
         setActivePresetVisionId(null);
         setCfg((c) => ({

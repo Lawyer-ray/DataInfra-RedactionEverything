@@ -258,16 +258,12 @@ export function HistoryFilters({
   const t = useT();
 
   return (
-    <section className="saas-panel relative z-30 mb-2 grid shrink-0 gap-2.5 overflow-visible rounded-[20px] border-border/70 bg-card/95 p-2.5 shadow-[var(--shadow-control)] xl:grid-cols-[minmax(260px,0.7fr)_minmax(340px,1fr)_auto] xl:items-center 2xl:p-3">
-      <div className="flex min-w-0 flex-col gap-1">
-        <div className="flex min-w-0 flex-nowrap items-center gap-x-2">
-          <span className="saas-kicker inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap !px-2 !py-1">
-            <SlidersHorizontal className="size-3.5" />
-            {t('history.filters.kicker')}
-          </span>
-          <h2 className="page-title truncate text-base">{t('history.filters.title')}</h2>
-        </div>
-        <p className="page-copy truncate text-xs leading-4">{t('history.filters.desc')}</p>
+    <section className="relative z-30 mb-3 grid shrink-0 gap-3 overflow-visible rounded-xl border border-border bg-card px-4 py-3 xl:grid-cols-[minmax(240px,0.7fr)_minmax(340px,1fr)_auto] xl:items-center">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <h2 className="truncate text-[15px] font-semibold tracking-[-0.02em] text-foreground">
+          {t('history.filters.title')}
+        </h2>
+        <p className="truncate text-xs text-muted-foreground">{t('history.filters.desc')}</p>
       </div>
 
       <div className="grid min-w-0 grid-cols-2 gap-1.5 sm:grid-cols-4">
@@ -353,11 +349,9 @@ export function HistoryFilters({
 
 function MetricPill({ label, value }: { label: string; value: number | string }) {
   return (
-    <div className="min-w-0 rounded-lg border border-border bg-card/80 px-2 py-1 shadow-[var(--shadow-sm)]">
-      <div className="truncate text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
-        {label}
-      </div>
-      <div className="truncate text-sm font-semibold leading-4 tabular-nums text-foreground">
+    <div className="min-w-0 rounded-lg border border-border bg-secondary/40 px-2.5 py-1.5">
+      <div className="truncate text-[10.5px] text-muted-foreground">{label}</div>
+      <div className="mt-0.5 truncate font-mono text-sm font-semibold leading-4 text-foreground">
         {value}
       </div>
     </div>

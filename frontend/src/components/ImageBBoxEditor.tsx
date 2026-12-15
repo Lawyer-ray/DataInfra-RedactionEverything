@@ -18,6 +18,7 @@ export interface BoundingBox {
   page?: number;
   type: string;
   text?: string;
+  coref_id?: string | null;
   selected: boolean;
   confidence?: number;
   source?: 'ocr_has' | 'visual_features' | 'manual';

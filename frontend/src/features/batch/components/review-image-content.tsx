@@ -203,6 +203,7 @@ interface VisibleReviewRegion {
   dimensionLabel: string;
   ariaLabel: string;
   checkboxLabel: string;
+  corefLabel?: string;
 }
 
 interface ReviewRegionItemProps {
@@ -212,7 +213,7 @@ interface ReviewRegionItemProps {
 }
 
 function ReviewRegionItemInner({ region, t, toggleReviewBoxSelected }: ReviewRegionItemProps) {
-  const { box, meta, issues, source, selected, dimensionLabel, ariaLabel, checkboxLabel } = region;
+  const { box, meta, issues, source, selected, dimensionLabel, ariaLabel, checkboxLabel, corefLabel } = region;
   const cardStyle = useMemo(
     () => ({
       borderColor: box.selected !== false ? meta.color : undefined,
@@ -259,6 +260,15 @@ function ReviewRegionItemInner({ region, t, toggleReviewBoxSelected }: ReviewReg
           <span className="min-w-0 truncate text-xs font-medium" style={typeStyle}>
             {meta.name}
           </span>
+          {corefLabel && (
+            <span
+              className="shrink-0 rounded border border-primary/40 px-1.5 py-[1px] text-[10px] leading-4 text-primary"
+              title={corefLabel}
+              data-testid={`review-box-coref-${box.id}`}
+            >
+              {corefLabel}
+            </span>
+          )}
           <span className="ml-auto shrink-0 text-xs text-muted-foreground">{dimensionLabel}</span>
         </div>
         {box.text && (
@@ -394,6 +404,28 @@ function ReviewImageContentInner({
     (id: string) => visionTypeMetaById.get(id) ?? { name: id, color: DEFAULT_VISION_TYPE_COLOR },
     [visionTypeMetaById],
   );
+  const corefLabelByCorefId = useMemo(() => {
+    const counts = new Map<string, number>();
+    const order: string[] = [];
+    const ordered = [...reviewBoxes].sort(
+      (a, b) =>
+        Number(a.page || 1) - Number(b.page || 1) || a.y - b.y || a.x - b.x,
+    );
+    for (const box of ordered) {
+      const cid = box.coref_id || '';
+      if (!cid) continue;
+      if (!counts.has(cid)) order.push(cid);
+      counts.set(cid, (counts.get(cid) ?? 0) + 1);
+    }
+    const map = new Map<string, string>();
+    let index = 0;
+    for (const cid of order) {
+      if ((counts.get(cid) ?? 0) < 2) continue;
+      index += 1;
+      map.set(cid, t('playground.corefGroup').replace('{n}', String(index)));
+    }
+    return map;
+  }, [reviewBoxes, t]);
   const visibleReviewRegions = useMemo<VisibleReviewRegion[]>(
     () =>
       visibleReviewBoxes.map((box) => {
@@ -429,9 +461,10 @@ function ReviewImageContentInner({
           checkboxLabel: t('batchWizard.step4.regionToggleLabel')
             .replace('{type}', meta.name)
             .replace('{text}', box.text || box.id),
+          corefLabel: box.coref_id ? corefLabelByCorefId.get(box.coref_id) : undefined,
         };
       }),
-    [getVisionTypeMeta, t, visibleReviewBoxes],
+    [corefLabelByCorefId, getVisionTypeMeta, t, visibleReviewBoxes],
   );
   const visibleQualityIssueCount = useMemo(
     () => visibleReviewRegions.reduce((count, region) => count + region.issues.length, 0),
