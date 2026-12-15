@@ -313,7 +313,7 @@ export const previewBatchConfig: BatchWizardPersistedConfig = {
 const previewTextEntities: ReviewEntity[] = [
   {
     id: 'preview-entity-person',
-    text: '张宁',
+    text: '张某',
     type: 'SEM_1',
     start: 4,
     end: 6,
@@ -335,7 +335,7 @@ const previewTextEntities: ReviewEntity[] = [
   },
   {
     id: 'preview-entity-case',
-    text: '（2026）民终83号',
+    text: '（20XX）某民终某号',
     type: 'CASE_CODE',
     start: 37,
     end: 48,
@@ -360,7 +360,7 @@ const previewCaseEntities: ReviewEntity[] = [
   },
   {
     id: 'preview-entity-person-2',
-    text: '王敏',
+    text: '李某',
     type: 'SEM_1',
     start: 34,
     end: 36,
@@ -459,7 +459,7 @@ export function getPreviewReviewPayload(fileId: string): {
   if (fileId === 'preview-file-contract') {
     return {
       content:
-        '合同主体张宁，身份证号为310101199201013422，关联案件编号为（2026）民终83号，需要在导出前统一处理。',
+        '合同主体张某，身份证号为310101199201013422，关联案件编号为（20XX）某民终某号，需要在导出前统一处理。',
       entities: previewTextEntities,
       boxes: [],
       imageSrc: '',
@@ -469,7 +469,7 @@ export function getPreviewReviewPayload(fileId: string): {
 
   if (fileId === 'preview-file-case') {
     return {
-      content: '回款账户6214850200123456789已写入附件，复核人员王敏需要确认最终脱敏结果。',
+      content: '回款账户6222000000000000000已写入附件，复核人员李某需要确认最终脱敏结果。', // privacy-allow：虚构卡号（全零尾号）
       entities: previewCaseEntities,
       boxes: [],
       imageSrc: '',

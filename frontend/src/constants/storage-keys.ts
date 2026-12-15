@@ -3,6 +3,8 @@
 /** Centralized localStorage / sessionStorage key constants */
 export const STORAGE_KEYS = {
   AUTH_TOKEN: 'auth_token',
+  AUTH_REMEMBER: 'datainfraRedaction:authRemember',
+  AUTH_LAST_USERNAME: 'datainfraRedaction:authLastUsername',
   CURRENT_USER: 'datainfraRedaction:currentUser',
   LOCALE: 'locale',
   ONBOARDING_COMPLETED: 'onboarding_completed',

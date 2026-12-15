@@ -17,6 +17,9 @@ from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
+# 仓库根目录（backend/ 的上一层）。本地开发约定 .env 放仓库根；backend/.env
+# 存在时优先，用于单机覆盖个别变量。
+REPO_ROOT = BACKEND_DIR.parent
 _LOCAL_MODEL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _WSL_URL_CACHE_TTL_SEC = 30.0
 _WSL_URL_CACHE: dict[tuple[str, int], tuple[float, str | None]] = {}
@@ -453,6 +456,9 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str = ""
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_MINUTES: int = 1440  # 24 hours
+    # “记住我”登录的有效期（天）。勾选后签发的 token 与 access_token cookie
+    # 按此 TTL 持久化，浏览器重启后仍自动登录；不勾选沿用 JWT_EXPIRE_MINUTES。
+    AUTH_REMEMBER_DAYS: int = 30
     AUTH_ENABLED: bool = os.environ.get("AUTH_ENABLED", "true").lower() == "true"
 
     # 企业目录（LDAP/AD）登录。默认关闭：登录行为与纯本地账号完全一致。
@@ -804,8 +810,13 @@ class Settings(BaseSettings):
                 self.JWT_SECRET_KEY = _load_or_create_jwt_secret(d)
         return self
 
+    # 同时读仓库根 .env（本地开发约定）与 backend/.env（可选覆盖）；
+    # 列表靠后的文件优先级更高，进程环境变量仍是最高优先级。
+    # 只读 backend/.env 时，`make backend` / 直接 uvicorn 会落到内置默认值
+    # （如 VISUAL_FEATURES_BASE_URL=127.0.0.1:9090），界面就会把 8090 上的
+    # mac 视觉服务报成离线。
     model_config = SettingsConfigDict(
-        env_file=str(BACKEND_DIR / ".env"),
+        env_file=(str(REPO_ROOT / ".env"), str(BACKEND_DIR / ".env")),
         env_file_encoding="utf-8",
         case_sensitive=True,
         extra="ignore",

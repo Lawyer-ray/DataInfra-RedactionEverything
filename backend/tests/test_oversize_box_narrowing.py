@@ -158,13 +158,13 @@ def test_unproven_value_between_anchors_stays_on_its_row() -> None:
 def test_charsless_block_keeps_whole_block_mask() -> None:
     """No chars at all -> no anchors -> the safe whole-block mask must stay."""
     block = _block(
-        "本房屋坐落在北京市朝阳区立城苑小区共8层，现甲方将该房屋出售给乙方。",
+        "本房屋坐落在某省某市某某区某某小区共8层，现甲方将该房屋出售给乙方。",
         [[98, 673], [644, 673], [644, 794], [98, 794]],
         [],
     )
 
     regions = match_entities_to_ocr(
-        [block], [{"type": "ADDRESS", "text": "北京市朝阳区立城苑小区共8层"}]
+        [block], [{"type": "ADDRESS", "text": "某省某市某某区某某小区共8层"}]
     )
 
     assert len(regions) == 1
@@ -221,9 +221,9 @@ def test_unproven_span_borrows_sibling_line_chars_for_tight_x() -> None:
     block the sibling-line discovery: the region must crop to the sibling's
     glyphs instead of a full-block-width row band."""
     line1 = _block(
-        "本房屋坐落在北京市朝阳区立城苑小区共18层，现甲方将该房屋出",
+        "本房屋坐落在某省某市某某区某某小区共18层，现甲方将该房屋出",
         [[129, 668], [625, 668], [625, 705], [129, 705]],
-        _row_chars("本房屋坐落在北京市朝阳区立城苑小区共18层，现甲方将该房屋出", 129, 671, 700, width=17),
+        _row_chars("本房屋坐落在某省某市某某区某某小区共18层，现甲方将该房屋出", 129, 671, 700, width=17),
     )
     line2 = _block(
         "售给乙方，出售房屋（建筑面积共120平方米）",
@@ -231,7 +231,7 @@ def test_unproven_span_borrows_sibling_line_chars_for_tight_x() -> None:
         _row_chars("售给乙方，出售房屋（建筑面积共120平方米）", 100, 713, 741, width=17),
     )
     para_text = (
-        "本房屋坐落在北京市朝阳区立城苑小区共8层，现甲方将该房屋出"
+        "本房屋坐落在某省某市某某区某某小区共8层，现甲方将该房屋出"
         "售给乙方，出售房屋（建筑面积共120平方米）以人民币叁拾万元整的价款出售。"
     )
     # paragraph carries chars for row 2 ONLY (crop re-OCR missed row 1)
@@ -243,13 +243,13 @@ def test_unproven_span_borrows_sibling_line_chars_for_tight_x() -> None:
 
     regions = match_entities_to_ocr(
         [paragraph, line1, line2],
-        [{"type": "ADDRESS", "text": "北京市朝阳区立城苑小区共8层"}],
+        [{"type": "ADDRESS", "text": "某省某市某某区某某小区共8层"}],
     )
 
     address = [r for r in regions if r.entity_type == "ADDRESS"]
     assert address, "address must be matched"
     # every address rect crops to the sibling row-1 glyphs: x starts at the
-    # 北 glyph (129+6*17=231), NOT the paragraph's left edge (98), and the
+    # address's first glyph (129+6*17=231), NOT the paragraph's left edge (98), and the
     # width hugs the 14-glyph span instead of the 546px block width
     for region in address:
         assert region.left > 200, f"full-width band leaked: {region.left}"
@@ -348,8 +348,8 @@ def test_attach_sweeps_half_width_windows_for_missed_rows(monkeypatch) -> None:
                        _row_chars("，暂估面积100", 535, 4, 35, width=15))
     left_seg = _block("乙方用于投资入股的土地位于", [[39, 16], [293, 16], [293, 50], [39, 50]],
                       _row_chars("乙方用于投资入股的土地位于", 39, 18, 48, width=19))
-    value_seg = _block("河南素", [[298, 3], [378, 3], [378, 51], [298, 51]],
-                       _row_chars("河南素", 298, 5, 49, width=26))
+    value_seg = _block("河南某", [[298, 3], [378, 3], [378, 51], [298, 51]],
+                       _row_chars("河南某", 298, 5, 49, width=26))
 
     def fake_structure(image, service):
         # whole-block crop (full width) sees only the right segment; the
@@ -372,7 +372,7 @@ def test_attach_sweeps_half_width_windows_for_missed_rows(monkeypatch) -> None:
 
     text = "".join(c["c"] for c in result.chars)
     assert "乙方用于投资入股的土地位于" in text  # left segment recovered
-    assert "河南素" in text  # handwritten value glyphs recovered
+    assert "河南某" in text  # handwritten value glyphs recovered
     assert text.count("暂估面积") == 1  # overlapping re-detections deduped
 
 

@@ -12,13 +12,13 @@ import json
 from app.services.has_client import HaSClient
 
 FLOOD_TRUNCATED = (
-    '{"姓名":["焦先生"],"日期":["2016.04 - 至今（8年1个月）","2012.07 - 2013.07 (1年)",'
+    '{"姓名":["某先生"],"日期":["2016.04 - 至今（8年1个月）","2012.07 - 2013.07 (1年)",'
     '"2016.04 - 至今（8年1个月）","2012.07 - 2013.07 (1年)","2'
 )
 
 CLEAN_TAIL = '{"薪酬":["10K-15K/月","2.8万-3.5万/月"],"年龄（岁）":["36岁"]}'
 
-TEXT = "焦先生 男 36岁 (1988年4月) 咨询项目经理 2.8万-3.5万/月 10K-15K/月 2016.04 - 至今（8年1个月） 2012.07 - 2013.07 (1年)"
+TEXT = "某先生 男 36岁 (1988年4月) 咨询项目经理 2.8万-3.5万/月 10K-15K/月 2016.04 - 至今（8年1个月） 2012.07 - 2013.07 (1年)"
 
 TYPES = ["姓名", "日期", "薪酬", "年龄（岁）"]
 
@@ -48,11 +48,11 @@ def test_truncated_flood_requeries_missing_types_and_merges():
     assert result.get("年龄（岁）") == ["36岁"]
     # 截断残值 '2' 被丢弃
     assert "2" not in result.get("日期", [])
-    assert "焦先生" in result.get("姓名", [])
+    assert "某先生" in result.get("姓名", [])
 
 
 def test_clean_parse_with_absent_types_does_not_retry():
-    clean = json.dumps({"姓名": ["焦先生"], "日期": ["2016.04 - 至今（8年1个月）"]}, ensure_ascii=False)
+    clean = json.dumps({"姓名": ["某先生"], "日期": ["2016.04 - 至今（8年1个月）"]}, ensure_ascii=False)
     client, calls = make_client([clean])
     result = client.ner(TEXT + " t2", TYPES, type_guidance=[])
 

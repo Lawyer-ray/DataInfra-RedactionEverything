@@ -1211,7 +1211,7 @@ class VisionService:
         "Duplicate" means the SAME OBJECT detected twice; a differing type is
         the model asserting a DIFFERENT entity, so cross-type boxes are never
         merged however tightly they overlap - a thumbprint pressed onto a
-        handwritten name (0710 农业合同实证: same pixels, two entities) must
+        handwritten name (农业合同实证: same pixels, two entities) must
         keep both boxes; the old type-blind pass ate the fingerprint on one
         line and the signature on the other. Type equality is a string
         identity, so user-defined custom types participate as their own

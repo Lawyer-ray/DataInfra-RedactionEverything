@@ -595,7 +595,7 @@ def extract_vl(
     # blocks into multi-line paragraphs whose text spans lines the box does
     # not cover — a value matched in such a block gets masked at the wrong
     # line. Unmerged blocks keep text and geometry consistent per line while
-    # preserving the seal-crushed/handwriting rescues (A/B verified: 张伟 and
+    # preserving the seal-crushed/handwriting rescues (A/B verified: 张某 and
     # 海南工程… lines survive; layout_merge_bboxes_mode="small" instead drops
     # the handwriting and over-fragments).
     predict_kwargs.setdefault("merge_layout_blocks", False)
@@ -779,7 +779,7 @@ def _reocr_wide_block_chars(mapped: list[OCRBox], ocr_image: Image.Image) -> int
 
     The det model drifts / clamps char boxes on full-width lines: on a
     judgement body line "2023" was boxed at the 5月 position (whole line shifted
-    right) and the tail 洪频颢 was clamped onto the right edge — so an entity's
+    right) and the tail 洪某颢 was clamped onto the right edge — so an entity's
     char-box crop landed on the wrong glyphs and the value got the whole line or
     a shifted box. Re-running the word engine on the ISOLATED line crop (not
     downscaled or competing with the rest of the page) recovers correct
@@ -834,7 +834,7 @@ def _attach_chars(boxes: list[OCRBox], chars: list[dict[str, Any]]) -> None:
         # clamps chars that run to the right margin onto the box's right edge,
         # so their centers land just past bx2 and a strict center-inside test
         # dropped them — leaving a full-width fallback box for a name that is
-        # actually at the line's right end (observed: 将被执行人洪频颢 clamped to
+        # actually at the line's right end (observed: 将被执行人洪某颢 clamped to
         # the block edge; the name got the whole 0.96-wide line instead of a
         # tight box).
         inside = [

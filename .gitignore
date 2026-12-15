@@ -49,6 +49,9 @@ desktop.ini
 *.swp
 *.swo
 
+# 界面高保真原型（含 mock 业务样例与截图，评审用；只在本机存在，不入库）
+frontend/prototype/
+
 # 本地模型文件（用户自行下载）
 *.gguf
 *.bin
@@ -135,3 +138,6 @@ AUDIT_2026-07-12_findings.json
 */.bak/
 *.bak-/
 deploy/offline/
+
+# make devctl 的 pidfile 目录（make up-bg / down）
+.run/

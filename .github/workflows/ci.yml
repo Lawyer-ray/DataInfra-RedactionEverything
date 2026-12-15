@@ -67,6 +67,36 @@ jobs:
       - name: Run backend tests
         run: python -m pytest tests -q
 
+  privacy:
+    # 只查本次改动新增的行（棘轮式）：存量假数据不阻塞任何人，但新写进去的真号码 / 真案号 / 真机构名会被拦下。
+    # 语义层（大模型复审）不在这里跑——CI 没有内网网关，靠本地 pre-commit 钩子。
+    name: Privacy guard (sensitive patterns)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Resolve diff range
+        id: range
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "base=${{ github.event.pull_request.base.sha }}" >> "$GITHUB_OUTPUT"
+          elif [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            echo "base=${{ github.event.before }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "base=$(git rev-parse HEAD~1 2>/dev/null || echo HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Forbid sensitive patterns (added lines only)
+        run: >-
+          python3 backend/devtools/security_guard.py --check sensitive --mode range
+          --base "${{ steps.range.outputs.base }}" --head "${{ github.sha }}"
+
   docker-build:
     name: Docker build verification
     runs-on: ubuntu-latest

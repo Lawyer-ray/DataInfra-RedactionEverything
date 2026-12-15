@@ -727,7 +727,7 @@ class LocateAnythingGroundingService:
             # One box PER ink deposit, never their union: a connected
             # component IS a separate deposit by definition, so a loose LA box
             # straddling two prints (0710 农业合同: one box spanned both the
-            # 甲方 and 刘悦 prints plus the signature between them) splits
+            # 甲方 and 刘某 prints plus the signature between them) splits
             # into one exact box per print.
             for index, (cx, cy, cw, ch) in enumerate(touched):
                 out.append(b.model_copy(update={
@@ -748,7 +748,7 @@ class LocateAnythingGroundingService:
         full-frame box of the same type is the zoom second-guessing the
         page-scale call - discard it. A tile hit overlapping a box of a
         DIFFERENT type is a different entity sharing pixels (a thumbprint
-        pressed onto a handwritten name, 0710 农业合同实证) and must be kept;
+        pressed onto a handwritten name, 合同实证) and must be kept;
         type equality is a string identity, so custom types participate with
         no enumeration.
         """

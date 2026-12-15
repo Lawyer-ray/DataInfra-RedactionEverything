@@ -198,12 +198,12 @@ def test_short_value_attaches_by_equality_or_isolated_token_only() -> None:
 # ---------------------------------------------------------------------------
 
 def test_value_level_crop_narrows_x_keeps_full_row_height() -> None:
-    # A whole-line OCR block "甲方（采购方）：北京智算科技有限公司" with aligned
+    # A whole-line OCR block "甲方（采购方）：某某科技有限公司" with aligned
     # per-character boxes. The ORG value occupies only the right part of the
     # line; the box must cover the value's character span in x and keep the
     # block's full vertical extent (705318c), not collapse to the char-y union.
     label = "甲方（采购方）："
-    value = "北京智算科技有限公司"
+    value = "某某科技有限公司"
     text = label + value
     block = _block(
         text, 40, 168, height=20,
@@ -232,10 +232,10 @@ def test_value_level_crop_narrows_x_keeps_full_row_height() -> None:
 def test_value_level_crop_falls_back_to_whole_block_without_chars() -> None:
     # No char boxes (e.g. a PaddleOCR-VL coarse multi-value line): the safety net
     # masks the whole block rather than estimate a sub-span.
-    text = "法定代表人/授权代表（签字）：张伟"
+    text = "法定代表人/授权代表（签字）：张某"
     block = _block(text, 40, 1360, width=380, height=24)
 
-    regions = match_entities_to_ocr([block], [{"type": "PERSON", "text": "张伟"}])
+    regions = match_entities_to_ocr([block], [{"type": "PERSON", "text": "张某"}])
 
     assert len(regions) == 1
     region = regions[0]

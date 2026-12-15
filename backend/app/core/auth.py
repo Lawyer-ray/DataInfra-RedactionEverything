@@ -368,10 +368,12 @@ def _resolve_login_username(auth: dict, username: str | None) -> str:
     raise HTTPException(status_code=400, detail="Username is required.")
 
 
-def create_token(subject: str = _LEGACY_SUBJECT) -> str:
+def create_token(subject: str = _LEGACY_SUBJECT, *, expires_minutes: int | None = None) -> str:
+    """签发 JWT。``expires_minutes`` 为空时沿用 ``settings.JWT_EXPIRE_MINUTES``。"""
     subject = normalize_username(subject, default=_LEGACY_SUBJECT)
     user = get_user(subject)
-    expire = datetime.now(UTC) + timedelta(minutes=settings.JWT_EXPIRE_MINUTES)
+    ttl_minutes = settings.JWT_EXPIRE_MINUTES if expires_minutes is None else max(1, expires_minutes)
+    expire = datetime.now(UTC) + timedelta(minutes=ttl_minutes)
     payload = {
         "sub": subject,
         "role": (user or {}).get("role") or _ROLE_USER,

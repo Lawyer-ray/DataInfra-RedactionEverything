@@ -36,6 +36,6 @@ def test_middle_date_unaffected():
 
 def test_substantial_text_exempts_other_edges():
     # 带真文本的 region 落在任意边缘都算内容 (左边缘竖条规则不该杀真文本)
-    assert not is_page_edge_ocr_artifact(2, 300, 60, 40, PAGE_W, PAGE_H, "PERSON", "张伟华")
+    assert not is_page_edge_ocr_artifact(2, 300, 60, 40, PAGE_W, PAGE_H, "PERSON", "张某某")
     # 无文本的左边缘竖条仍被杀
     assert is_page_edge_ocr_artifact(2, 300, 60, 40, PAGE_W, PAGE_H, "PERSON", None)

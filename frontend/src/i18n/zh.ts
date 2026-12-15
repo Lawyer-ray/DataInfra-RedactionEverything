@@ -1242,6 +1242,8 @@ Object.assign(zhOverrides, {
   'auth.login.description': '输入访问密码后进入当前应用。',
   'auth.login.submit': '进入系统',
   'auth.login.hint': '当前部署已开启登录保护。',
+  'auth.remember': '记住我',
+  'auth.remember.hint': '关闭浏览器后仍保持登录，凭证过期前自动进入系统（不保存密码）。',
   'auth.setup.title': '设置访问密码',
   'auth.setup.description': '这是首次启用登录，请先设置管理员密码。',
   'auth.setup.submit': '创建密码',

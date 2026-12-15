@@ -143,7 +143,7 @@ async def _narrow_amount_entities(entities: list[dict[str, str]], has_client: An
     narrowing is the model's own judgment end to end — no token grammar, no
     word lists. One value that is a proper substring -> the span narrows to
     it. SEVERAL values (a dual-numeral span such as '人民币陆7元整(￥360000元)'
-    — the 大写 reading plus the bracketed figure, 0712 房屋合同实证) -> the
+    — the 大写 reading plus the bracketed figure) -> the
     entity SPLITS into one AMOUNT entity per value, each hunting its own box;
     the old single-value-only rule silently dropped every extra numeral
     (360000 went unmasked). No answer / model failure keeps the whole span,
@@ -592,7 +592,7 @@ async def run_has_text_analysis(
                 if clean_text and clean_text not in merged_ner_result[entity_type]:
                     merged_ner_result[entity_type].append(clean_text)
 
-        # ---- Residual re-ask pass (0712 海关发票实证) ----
+        # ---- Residual re-ask pass (海关发票实证) ----
         # 长 payload 召回稀释: 161块×38标签一次NER, 金额桶16值恰好漏掉
         # USD 4,700.00/USD 125.00(同标签块级14/14全召回; temp=0确定性; 收窄/
         # 匹配无辜)。"已消费"判据=模型自己的答案, 但用 _block_residual_ink 的
