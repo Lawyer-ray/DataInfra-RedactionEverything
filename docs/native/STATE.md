@@ -15,8 +15,13 @@
 | Phase 3 M3 原生视觉 | **未开始** | spike2 结论已备：PP-LCNet/PP-DocLayoutV3/YOLO11n YOLOWorld 转换+ORT 兜底待集成；Apple Vision 人脸/条码/文档分割；OpenCV 红章→Swift/Metal 评估 |
 | Phase 4 M4 LLM 同进程 NER | **完成（llama.cpp C API 静态链接）** | 16/16 实体与 oracle 完全一致（含 coref/offset）；OCR+HaS 扫描页 70/70 identity 0 漏检；2.4–2.9s/页 |
 | Phase 5 M5 PDF 脱敏与导出 | **部分**：PDFium 内容级脱敏模块已建（spike 4 验证 12/12）+ 扫描件 `pagescan` 已通；文本型 PDF golden、图片脱敏导出、批量打包、残余检查待做 | 进行中 |
-| Phase 6 M6a/b/c | 未开始 | |
+| Phase 6 M6a（单文件工作台 App 壳） | **完成**（真实前端对齐的 SwiftUI：upload/preview/result 三态 + 实体复核 + 模式切换/水印/指代/投标开关） | 截图对照通过；M6b 批量/M6c 企业能力未开始 |
 | Phase 7 M7 性能/加固/交付 | 未开始 | |
+
+## UI（D-022）
+
+- `native/Sources/RedactionApp/`：DesignSystem.swift（index.css 浅色 token + shadcn 组件）、ContentView.swift（248px sidebar + h48 header + upload/preview/result 三态）、AppModel.swift（完整管线 + 用户偏好 + 导出）、`native/scripts/build-app.sh`（ad-hoc 签名 .app，拷贝 pdfium/ort dylib + 许可文件）。
+- 截图验证：upload（识别类型 11 个文本语义项 + 文本 67 / 图像 89 分段）、preview（16/16 实体、标记下划线、右侧面板、开始匿名化按钮）、result（黑底横幅 + 三栏对比 + 映射记录）。
 
 ## 已完成（可复现命令见 VERIFICATION.md）
 

@@ -127,3 +127,16 @@
 ## D-021 SwiftPM 资源与 `redactctl` 开发 CLI
 
 - `redactctl` 为 dev-only CLI（`native/Sources/redactctl`），提供 `parse|golden|redact|ocr|ner|rules`，用于 M1-M5 的 golden 生成与对拍；最终 `.app` 目标在 M6/M7 接入同一批库模块。
+
+## D-022 原生 SwiftUI 界面设计基准 = 真实前端 `frontend/src`（shadcn/ui × Linear），不是原型
+
+- **结论**：用户明确指示"不要看原型，看真实前端"。原生 UI token 直接搬 `frontend/src/index.css :root`（浅色主题：`--brand #18181b`、`--shell-bg #f5f5f6`、`--background #fff`、alpha hairline border rgba(9,9,11,.09)、6/8/10/12/14 圆角、Tailwind html 14px root 下的字号序列），布局对齐真实组件：
+  - `components/Layout/app-sidebar.tsx`：248px 左侧栏（品牌行 + 处理流程 6 项 + 最近文稿 + 配置 2 项 + 底部 4 行服务状态）
+  - `components/Layout/app-header.tsx`：h-48 顶栏（sidebar trigger + 面包屑 `处理流程 / 处理单个文件` + ⌘K 搜索 + 健康点 + 主题/语言/修改密码/退出）
+  - `playground-page.tsx` + `playground-upload.tsx`：upload 阶段 h1 21px + 副标题 + 虚线 dropzone + 右侧 344px "识别类型" 配置面板（纹理/图像分段、指代消解/投标模式开关卡、默认清单、3 列复选框网格）
+  - `playground-entity-panel.tsx`：preview 阶段右侧 344px 面板（识别结果 X/Y、全选/取消全选、匿名化方式 segmented、指代消解/投标模式开关、成品水印、实体行 [类型 badge][来源 outline badge][同组 outline badge] + 删除 ×、底部主按钮"开始匿名化 (N)"）
+  - `playground-result.tsx`：result 阶段黑底 hero 横幅（匿名化完成/已处理 N 个敏感项/1 识别 2 复核 3 导出/返回编辑/处理新文件/下载文件）+ 质量报告条 + 三栏（原始内容高亮 / 匿名化结果 / 映射记录 256px）
+  - 带 `REDACTION_AUTOREDACT=1` 环境变量时识别后自动进入 result（仅供自动化截图/验证）。
+- **实现**：`native/Sources/RedactionApp/{DesignSystem.swift, ContentView.swift, AppModel.swift, RedactionApp.swift}`。
+- **风险**：SwiftUI 没有 CSS grid/tailwind，间距用 px 数值近似；`text-xs` 在 html 14px root 下为 10.5px（非 12px），已按真实渲染像素取值。
+- **回退**：如需更精确像素级对齐，可把主工作台换成 AppKit 自定义视图；当前 SwiftUI 已通过截图对照复核。

@@ -15,6 +15,7 @@ let package = Package(
         .library(name: "RedactionNER", targets: ["RedactionNER"]),
         .library(name: "RedactionPDF", targets: ["RedactionPDF"]),
         .executable(name: "redactctl", targets: ["redactctl"]),
+        .executable(name: "RedactionApp", targets: ["RedactionApp"]),
     ],
     targets: [
         .systemLibrary(name: "CPDFium", path: "Sources/CPDFium"),
@@ -76,6 +77,10 @@ let package = Package(
             ]
         ),
         .executableTarget(name: "redactctl", dependencies: [
+            "RedactionCore", "RedactionDocIO", "RedactionOCR", "RedactionVision",
+            "RedactionNER", "RedactionPDF",
+        ]),
+        .executableTarget(name: "RedactionApp", dependencies: [
             "RedactionCore", "RedactionDocIO", "RedactionOCR", "RedactionVision",
             "RedactionNER", "RedactionPDF",
         ]),

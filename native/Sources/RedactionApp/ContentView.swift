@@ -1,0 +1,950 @@
+import SwiftUI
+import AppKit
+import RedactionCore
+import RedactionOCR
+import RedactionNER
+
+/// Native SwiftUI port of the real frontend (frontend/src):
+/// Layout = Sidebar (248px) + inset content: AppHeader (h48) + Playground page.
+/// Preview stage = toolbar + paper/graph area (left) + entity panel (344px right).
+/// Result stage = black hero banner + compare view + mapping rail.
+struct ContentView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 0) {
+            SidebarView()
+                .frame(width: 248)
+            Divider().overlay(DS.border)
+            VStack(spacing: 0) {
+                AppHeaderView()
+                Divider().overlay(DS.border)
+                mainContent
+            }
+            .background(DS.background)
+        }
+        .background(DS.shellBg)
+        .preferredColorScheme(.light)
+    }
+
+    @ViewBuilder
+    private var mainContent: some View {
+        switch model.stage {
+        case .upload:
+            UploadStageView()
+        case .loading:
+            LoadingStageView()
+        case .preview:
+            PreviewStageView()
+        case .result:
+            ResultStageView()
+        }
+    }
+}
+
+// MARK: - Sidebar (248px, bg #f5f5f6) — mirrors app-sidebar.tsx
+
+struct SidebarView: View {
+    @EnvironmentObject var model: AppModel
+
+    private let workflow: [(icon: String, label: String, key: String)] = [
+        ("house", "开始", "start"),
+        ("play.circle", "处理单个文件", "single"),
+        ("square.stack", "批量处理", "batch"),
+        ("cylinder.split.1x2", "库表处理", "structured"),
+        ("checklist", "任务中心", "jobs"),
+        ("clock", "处理结果", "history"),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Brand header
+            HStack {
+                Text("非结构化数据处理中台")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(DS.sidebarForegroundStrong)
+                    .lineLimit(1)
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .padding(.top, 6)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    sideGroup("处理流程") {
+                        ForEach(workflow, id: \.key) { item in
+                            DSNavItem(icon: item.icon, label: item.label, active: item.key == "single") {}
+                        }
+                    }
+                    if !model.recentFiles.isEmpty {
+                        sideGroup("最近文稿") {
+                            ForEach(model.recentFiles) { file in
+                                HStack(spacing: 8) {
+                                    Circle()
+                                        .fill(file.hasOutput ? DS.sigOk : DS.sigWarn)
+                                        .frame(width: 6, height: 6)
+                                    Text(file.name)
+                                        .font(.system(size: DS.text2xs))
+                                        .foregroundStyle(DS.mutedForeground)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 8)
+                                .frame(height: 28)
+                            }
+                        }
+                    }
+                    sideGroup("配置") {
+                        DSNavItem(icon: "slider.horizontal.3", label: "识别项设置") {}
+                        DSNavItem(icon: "list.bullet.rectangle", label: "配置清单设置") {}
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
+            }
+
+            Spacer(minLength: 0)
+
+            // Service status footer — mirrors sidebar bottom (文字识别服务/文本语义服务/视觉特征服务/GPU)
+            VStack(alignment: .leading, spacing: 4) {
+                serviceRow("文字识别服务", value: "GPU", online: true)
+                serviceRow("文本语义服务", value: model.nerLoaded ? "GPU" : "—", online: model.nerLoaded)
+                serviceRow("视觉特征服务", value: "GPU", online: !model.sealModelPath.isEmpty)
+                serviceRow("GPU", value: "1.0/16.0 GB", online: true)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .overlay(alignment: .top) { Divider().overlay(DS.sidebarBorder) }
+        }
+        .background(DS.sidebarBg)
+    }
+
+    private func sideGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(DS.mutedForeground.opacity(0.75))
+                .padding(.horizontal, 8)
+                .padding(.bottom, 2)
+            content()
+        }
+    }
+
+    private func serviceRow(_ name: String, value: String, online: Bool) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(online ? DS.sigOk : DS.sigWarn).frame(width: 6, height: 6)
+            Text(name).font(.system(size: 11)).foregroundStyle(DS.sidebarForeground).lineLimit(1)
+            Spacer()
+            Text(value).font(.system(size: 10, design: .monospaced)).foregroundStyle(DS.mutedForeground)
+        }
+        .frame(height: 18)
+    }
+}
+
+// MARK: - App header (h48) — mirrors app-header.tsx
+
+struct AppHeaderView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var search = ""
+
+    var body: some View {
+        HStack(spacing: 10) {
+            // sidebar trigger glyph
+            Image(systemName: "sidebar.left")
+                .font(.system(size: 12))
+                .foregroundStyle(DS.mutedForeground)
+            Rectangle().fill(DS.border).frame(width: 1, height: 14)
+            // breadcrumb
+            HStack(spacing: 6) {
+                Text("处理流程").font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground)
+                Text("/").font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground.opacity(0.5))
+                Text("处理单个文件").font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.foreground)
+            }
+            Spacer()
+            DSSearchField(text: $search)
+            // health dot
+            Circle().fill(DS.sigOk).frame(width: 6, height: 6)
+            headerGhost("moon")
+            headerGhost("globe", text: "切换英文")
+            Rectangle().fill(DS.border).frame(width: 1, height: 14)
+            headerGhost("key", text: "修改密码")
+            headerGhost("rectangle.portrait.and.arrow.right", text: "退出登录")
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 48)
+        .background(DS.background.opacity(0.9))
+    }
+
+    private func headerGhost(_ icon: String, text: String? = nil) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon).font(.system(size: 11))
+            if let text { Text(text).font(.system(size: DS.text2xs)) }
+        }
+        .foregroundStyle(DS.mutedForeground)
+        .padding(.horizontal, 4)
+        .frame(height: 28)
+    }
+}
+
+// MARK: - Upload stage — mirrors PlaygroundUpload (h1 21px + subtitle + dropzone)
+
+struct UploadStageView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("处理单个文件")
+                        .font(.system(size: 21, weight: .semibold))
+                        .foregroundStyle(DS.foreground)
+                        .tracking(-0.5)
+                    Text("先跑一个文件，确认配置清单和效果")
+                        .font(.system(size: DS.text13))
+                        .foregroundStyle(DS.mutedForeground)
+                }
+                .padding(.top, 12)
+
+                HStack(alignment: .top, spacing: 12) {
+                    // Dropzone card (left, flex-1)
+                    VStack(spacing: 10) {
+                        Spacer(minLength: 40)
+                        ZStack {
+                            RoundedRectangle(cornerRadius: DS.radiusLg)
+                                .fill(DS.surfaceControlMuted)
+                                .frame(width: 48, height: 48)
+                            Image(systemName: "tray.and.arrow.up")
+                                .font(.system(size: 18))
+                                .foregroundStyle(DS.foregroundSecondary)
+                        }
+                        Text("把文件拖到这里上传")
+                            .font(.system(size: DS.textLead, weight: .semibold))
+                            .foregroundStyle(DS.foreground)
+                        Text("支持 Word、PDF、文本、图片与扫描件")
+                            .font(.system(size: DS.text2xs))
+                            .foregroundStyle(DS.mutedForeground)
+                        DSButton(title: "选择文件", systemImage: "plus", variant: .outline, height: 32, fontSize: DS.text2xs) {
+                            model.pickFile()
+                        }
+                        Spacer(minLength: 60)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 520)
+                    .background(DS.card)
+                    .clipShape(RoundedRectangle(cornerRadius: DS.radiusXl))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DS.radiusXl)
+                            .strokeBorder(DS.border, style: StrokeStyle(lineWidth: 1, dash: [5, 5]))
+                    )
+
+                    // Recognition config panel (right, 344px) — mirrors "识别类型" panel
+                    recognitionConfigPanel
+                        .frame(width: 344)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
+        }
+        .background(DS.background)
+    }
+
+    // Mirrors the right rail "识别类型" config: segmented text/visual + toggles + preset + checklist grid
+    private var recognitionConfigPanel: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Header row
+            HStack {
+                Text("识别类型").font(.system(size: DS.text135, weight: .semibold)).foregroundStyle(DS.foreground)
+                Spacer()
+                DSSegmented(options: [(AppModel.RecognitionTab.text, "文本 67"), (AppModel.RecognitionTab.visual, "图像 89")],
+                            selection: $model.recognitionTab)
+                    .frame(width: 148)
+            }
+            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
+            Divider().overlay(DS.border)
+
+            // coref toggle card
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("指代消解").font(.system(size: DS.text2xs, weight: .semibold)).foregroundStyle(DS.foreground)
+                        Text("同一实体（含简称/全称）合并为同一组并复用同一替换名；文本识别生效，调整后需重新识别")
+                            .font(.system(size: 10.5)).foregroundStyle(DS.mutedForeground)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    DSSwitch(isOn: $model.corefEnabled)
+                }
+            }
+            .padding(10)
+            .background(DS.surfaceControl)
+            .clipShape(RoundedRectangle(cornerRadius: DS.radiusLg))
+            .overlay(RoundedRectangle(cornerRadius: DS.radiusLg).strokeBorder(DS.border, lineWidth: 1))
+            .padding(.horizontal, 12).padding(.top, 10)
+
+            // bid mode toggle card
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("投标模式").font(.system(size: DS.text2xs, weight: .semibold)).foregroundStyle(DS.foreground)
+                        Text("自动删除封面页与末页监督评价卡；除乙方律所名称与盖章外，被框选的敏感项全部打码")
+                            .font(.system(size: 10.5)).foregroundStyle(DS.mutedForeground)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    DSSwitch(isOn: $model.bidMode)
+                }
+            }
+            .padding(10)
+            .background(DS.surfaceControl)
+            .clipShape(RoundedRectangle(cornerRadius: DS.radiusLg))
+            .overlay(RoundedRectangle(cornerRadius: DS.radiusLg).strokeBorder(DS.border, lineWidth: 1))
+            .padding(.horizontal, 12).padding(.top, 8)
+
+            // preset row
+            HStack(spacing: 8) {
+                HStack {
+                    Text("默认清单").font(.system(size: DS.text2xs)).foregroundStyle(DS.foreground)
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.system(size: 9)).foregroundStyle(DS.mutedForeground)
+                }
+                .padding(.horizontal, 8).frame(height: 28)
+                .background(DS.surfaceControl)
+                .clipShape(RoundedRectangle(cornerRadius: DS.radiusMd))
+                .overlay(RoundedRectangle(cornerRadius: DS.radiusMd).strokeBorder(DS.input, lineWidth: 1))
+                DSButton(title: "另存为", variant: .outline) {}
+                Text("\(model.selectedTypeIDs.count) / \(HybridNERService.defaultEnabledTypesCount()) 已选")
+                    .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
+            }
+            .padding(.horizontal, 12).padding(.top, 10)
+
+            // checklist header
+            Text("文本语义识别 \(model.selectedTypeIDs.count)")
+                .font(.system(size: DS.text2xs, weight: .semibold))
+                .foregroundStyle(DS.foreground)
+                .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 4)
+
+            // checklist grid (3 columns of checkboxes)
+            ScrollView {
+                let cols = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+                LazyVGrid(columns: cols, alignment: .leading, spacing: 5) {
+                    ForEach(HybridNERService.defaultEntityTypes(), id: \.id) { et in
+                        HStack(spacing: 6) {
+                            DSCheckbox(isOn: model.selectedTypeIDs.contains(et.id)) {
+                                model.toggleType(et.id)
+                            }
+                            Text(et.name).font(.system(size: DS.text2xs)).foregroundStyle(DS.foreground).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .frame(height: 22)
+                    }
+                }
+                .padding(.horizontal, 12).padding(.bottom, 12)
+            }
+        }
+        .background(DS.card)
+        .clipShape(RoundedRectangle(cornerRadius: DS.radiusXl))
+        .overlay(RoundedRectangle(cornerRadius: DS.radiusXl).strokeBorder(DS.border, lineWidth: 1))
+    }
+}
+
+// MARK: - Loading stage
+
+struct LoadingStageView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        VStack(spacing: 12) {
+            Spacer()
+            ProgressView().controlSize(.regular)
+            Text(model.statusMessage.isEmpty ? "正在识别…" : model.statusMessage)
+                .font(.system(size: DS.textSmall)).foregroundStyle(DS.mutedForeground)
+            Text(model.fileName).font(.system(size: DS.text2xs)).foregroundStyle(DS.foregroundSubtle)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(DS.background)
+    }
+}
+
+// MARK: - Preview stage (workbench)
+// Mirrors playground-page.tsx preview: toolbar row + grid [content | 344px entity panel].
+
+struct PreviewStageView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var previewMode: PreviewMode = .markup
+    @State private var highlighted: String? = nil
+
+    enum PreviewMode: String, CaseIterable { case markup = "标注审阅", blackout = "涂黑预览", replace = "替换预览" }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            toolbar
+            Divider().overlay(DS.border)
+            HStack(spacing: 0) {
+                contentPane
+                Divider().overlay(DS.border)
+                EntityPanelView(previewMode: $previewMode, highlighted: $highlighted)
+                    .frame(width: 344)
+            }
+            .frame(minHeight: 0)
+        }
+        .background(DS.background)
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "doc.text").font(.system(size: 12)).foregroundStyle(DS.mutedForeground)
+            Text(model.fileName).font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.foreground).lineLimit(1)
+            Text("查看高亮、选取文本并修正标注后复核")
+                .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground).lineLimit(1)
+            Spacer()
+            DSButton(title: "撤销", systemImage: "arrow.uturn.backward", variant: .ghost, height: 26) {}
+                .disabled(true)
+            DSButton(title: "重做", systemImage: "arrow.uturn.forward", variant: .ghost, height: 26) {}
+                .disabled(true)
+            DSButton(title: "重新上传", systemImage: "arrow.clockwise", variant: .ghost, height: 26) {
+                model.resetToUpload()
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 40)
+        .background(DS.background)
+    }
+
+    private var contentPane: some View {
+        ZStack {
+            if model.isScannedKind {
+                imageCanvas
+            } else {
+                paperCanvas
+            }
+            // floating mode switch (bottom center) — mirrors "标注审阅 涂黑预览 替换预览 切涂黑"
+            VStack {
+                Spacer()
+                floatingModeSwitch
+                    .padding(.bottom, 14)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(dottedCanvas)
+    }
+
+    private var dottedCanvas: some View {
+        ZStack {
+            DS.surfaceCanvas
+            Canvas { context, size in
+                let step: CGFloat = 20
+                var y: CGFloat = 0
+                while y < size.height {
+                    var x: CGFloat = 0
+                    while x < size.width {
+                        let rect = CGRect(x: x, y: y, width: 1, height: 1)
+                        context.fill(Path(ellipseIn: rect), with: .color(DS.foreground.opacity(0.07)))
+                        x += step
+                    }
+                    y += step
+                }
+            }
+        }
+    }
+
+    private var paperCanvas: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                // DOCUMENT SHEET header row
+                HStack {
+                    Text("DOCUMENT SHEET").font(.system(size: 10, design: .monospaced)).foregroundStyle(DS.mutedForeground)
+                    Spacer()
+                    Text("\(model.entities.count) HITS").font(.system(size: 10, design: .monospaced)).foregroundStyle(DS.mutedForeground)
+                }
+                .padding(.horizontal, 40)
+                .padding(.top, 26)
+                .padding(.bottom, 14)
+
+                Text(attributedContent)
+                    .font(.system(size: 14))
+                    .lineSpacing(9)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 40)
+                    .padding(.bottom, 30)
+            }
+            .background(Color.white)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(DS.border, lineWidth: 1))
+            .frame(maxWidth: 760)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 20)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// Build attributed text by slicing the content into segments (entity occurrences),
+    /// mirroring frontend `buildTextSegments` + `<mark>` styling.
+    private var attributedContent: AttributedString {
+        let ns = model.content as NSString
+        var marks: [(start: Int, end: Int, entity: Entity)] = []
+        // collect non-overlapping occurrences (first occurrence per entity text)
+        let sorted = model.entities.sorted { $0.start < $1.start }
+        for e in sorted where !e.text.isEmpty {
+            var s0 = e.start, e0 = e.end
+            let len = (e.text as NSString).length
+            if s0 < 0 || e0 <= s0 || e0 > ns.length || ns.substring(with: NSRange(location: s0, length: e0 - s0)) != e.text {
+                let r = ns.range(of: e.text)
+                guard r.location != NSNotFound else { continue }
+                s0 = r.location; e0 = r.location + r.length
+            }
+            if marks.contains(where: { s0 < $0.end && e0 > $0.start }) { continue }
+            marks.append((s0, e0, e))
+        }
+        marks.sort { $0.start < $1.start }
+        var out = AttributedString()
+        var cursor = 0
+        for m in marks {
+            if m.start > cursor {
+                out += AttributedString((model.content as NSString).substring(with: NSRange(location: cursor, length: m.start - cursor)))
+            }
+            let raw = NSAttributedString(string: (model.content as NSString).substring(with: NSRange(location: m.start, length: m.end - m.start)))
+            var piece: AttributedString
+            if m.entity.selected {
+                switch previewMode {
+                case .blackout:
+                    piece = AttributedString(raw.string)
+                    piece.backgroundColor = DS.redactedInk
+                    piece.foregroundColor = .clear
+                case .replace:
+                    let replacement: String
+                    switch model.replacementMode {
+                    case .mask: replacement = "\(raw.string.prefix(1))" + String(repeating: "*", count: max(raw.string.count - 1, 2))
+                    case .structured: replacement = "<\(model.typeName(m.entity.type))>"
+                    default: replacement = "[\(model.typeName(m.entity.type))]"
+                    }
+                    piece = AttributedString(replacement)
+                    piece.foregroundColor = DS.foreground
+                    piece.backgroundColor = DS.secondary
+                case .markup:
+                    piece = AttributedString(raw.string)
+                    let mk = DS.mark(for: m.entity.source?.rawValue)
+                    piece.backgroundColor = mk.bg
+                    piece.foregroundColor = mk.fg
+                    piece.underlineStyle = .single
+                }
+            } else {
+                piece = AttributedString(raw.string)
+                piece.strikethroughStyle = .single
+                piece.foregroundColor = DS.foregroundSubtle
+            }
+            out += piece
+            cursor = m.end
+        }
+        if cursor < ns.length {
+            out += AttributedString(ns.substring(with: NSRange(location: cursor, length: ns.length - cursor)))
+        }
+        return out
+    }
+
+    private var imageCanvas: some View {
+        ScrollView {
+            ZStack(alignment: .topLeading) {
+                if let img = model.previewImage {
+                    Image(nsImage: img)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .overlay(
+                            GeometryReader { g in
+                                let sx = g.size.width / max(1, Double(model.pageSize.width))
+                                let sy = g.size.height / max(1, Double(model.pageSize.height))
+                                ForEach(Array(model.regions.enumerated()), id: \.offset) { _, r in
+                                    let m = DS.mark(for: r.entityType == "official_seal" || r.entityType == "signature" ? "visual" : "has")
+                                    Rectangle()
+                                        .fill(m.bg)
+                                        .overlay(Rectangle().strokeBorder(m.line, lineWidth: 1.5))
+                                        .frame(width: Double(r.width) * sx, height: Double(r.height) * sy)
+                                        .offset(x: Double(r.left) * sx, y: Double(r.top) * sy)
+                                }
+                            }
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .frame(maxWidth: 760)
+                } else {
+                    Text("预览不可用").foregroundStyle(DS.mutedForeground)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(24)
+        }
+    }
+
+    private var floatingModeSwitch: some View {
+        HStack(spacing: 2) {
+            ForEach(PreviewMode.allCases, id: \.self) { mode in
+                let sel = previewMode == mode
+                Button {
+                    previewMode = mode
+                } label: {
+                    Text(mode.rawValue)
+                        .font(.system(size: DS.textMeta, weight: .medium))
+                        .foregroundStyle(sel ? DS.foreground : DS.mutedForeground)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(sel ? DS.secondary : Color.clear)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+            }
+            Rectangle().fill(DS.border).frame(width: 1, height: 16).padding(.horizontal, 4)
+            HStack(spacing: 4) {
+                Text("B").font(.system(size: 9, weight: .semibold))
+                    .frame(width: 14, height: 14)
+                    .background(DS.background)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                    .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(DS.border, lineWidth: 1))
+                Text("切涂黑").font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
+            }
+            .padding(.horizontal, 6)
+        }
+        .padding(4)
+        .background(DS.background.opacity(0.96))
+        .clipShape(RoundedRectangle(cornerRadius: DS.radiusXl))
+        .overlay(RoundedRectangle(cornerRadius: DS.radiusXl).strokeBorder(DS.border, lineWidth: 1))
+        .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+    }
+}
+
+// MARK: - Entity panel (344px, right) — mirrors playground-entity-panel.tsx
+
+struct EntityPanelView: View {
+    @EnvironmentObject var model: AppModel
+    @Binding var previewMode: PreviewStageView.PreviewMode
+    @Binding var highlighted: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // header: list title + count + re-recognize
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text("识别结果").font(.system(size: DS.text13, weight: .semibold)).foregroundStyle(DS.foreground)
+                            Text("\(model.selectedCount)/\(model.totalCount)")
+                                .font(.system(size: DS.text2xs, design: .monospaced)).foregroundStyle(DS.mutedForeground)
+                        }
+                        Text("可以逐条查看、微调、删除，再决定是否匿名化")
+                            .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
+                    }
+                    Spacer()
+                    DSButton(title: model.busy ? "识别中…" : "重新识别", variant: .outline) { model.reprocess() }
+                        .disabled(model.busy)
+                }
+                HStack(spacing: 6) {
+                    DSButton(title: "全选", variant: .secondary, expand: true) { model.selectAll(true) }
+                    DSButton(title: "取消全选", variant: .outline, expand: true) { model.selectAll(false) }
+                }
+                // replacement mode selector — mirrors ReplacementModeSelector
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("匿名化方式")
+                        .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(DS.mutedForeground)
+                        .textCase(.uppercase)
+                    DSSegmented(options: [(ReplacementMode.structured, "结构化标签"), (ReplacementMode.smart, "智能替换"), (ReplacementMode.mask, "掩码替换")],
+                                selection: $model.replacementMode)
+                    Text(modePreviewText)
+                        .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground).lineLimit(1)
+                }
+                // coref / bid toggles (compact)
+                compactToggle("指代消解", isOn: $model.corefEnabled)
+                compactToggle("投标模式", isOn: $model.bidMode)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("成品水印（可选）").font(.system(size: DS.textMeta, weight: .medium)).foregroundStyle(DS.mutedForeground)
+                    TextField("如：仅供XX项目使用，留空不加", text: $model.watermarkText)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: DS.text2xs))
+                        .padding(.horizontal, 8).frame(height: 28)
+                        .background(DS.surfaceControl)
+                        .clipShape(RoundedRectangle(cornerRadius: DS.radiusMd))
+                        .overlay(RoundedRectangle(cornerRadius: DS.radiusMd).strokeBorder(DS.input, lineWidth: 1))
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .overlay(alignment: .bottom) { Divider().overlay(DS.border) }
+
+            // scrollable entity list
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(filteredEntities, id: \.id) { e in
+                        entityRow(e)
+                        Divider().overlay(DS.borderLight)
+                    }
+                    if filteredEntities.isEmpty {
+                        VStack(spacing: 4) {
+                            Text(model.hasError ? "识别失败" : "尚未识别到敏感信息")
+                                .font(.system(size: DS.textSmall, weight: .medium))
+                                .foregroundStyle(model.hasError ? DS.destructive : DS.foreground)
+                            Text(model.hasError ? model.statusMessage : "可以换一份文件，或调整右侧识别项后重新识别。")
+                                .font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground)
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(24)
+                    }
+                }
+            }
+            .background(DS.background)
+
+            // bottom action
+            VStack(spacing: 0) {
+                Divider().overlay(DS.border)
+                DSButton(title: model.selectedCount == 0 ? "开始匿名化" : "开始匿名化 (\(model.selectedCount))",
+                         variant: .primary, height: 36, fontSize: DS.text13, expand: true) {
+                    model.startRedaction()
+                }
+                .disabled(model.selectedCount == 0 || model.busy)
+                .padding(12)
+            }
+            .background(DS.secondary.opacity(0.35))
+        }
+        .background(DS.background)
+    }
+
+    private var modePreviewText: String {
+        let sample = model.entities.first { !$0.text.isEmpty }?.text ?? "张建国"
+        switch model.replacementMode {
+        case .structured: return "\(sample) → <\(model.typeName(model.entities.first?.type ?? "PERSON"))[001].个人.姓名>"
+        case .mask: return "\(sample) → \(sample.prefix(1))\(String(repeating: "*", count: max(sample.count - 1, 2)))"
+        default: return "\(sample) → [\(model.typeName(model.entities.first?.type ?? "PERSON"))一]"
+        }
+    }
+
+    private func compactToggle(_ title: String, isOn: Binding<Bool>) -> some View {
+        HStack {
+            Text(title).font(.system(size: DS.text2xs, weight: .semibold)).foregroundStyle(DS.foreground)
+            Spacer()
+            DSSwitch(isOn: isOn)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 30)
+        .background(DS.surfaceControl)
+        .clipShape(RoundedRectangle(cornerRadius: DS.radiusMd))
+        .overlay(RoundedRectangle(cornerRadius: DS.radiusMd).strokeBorder(DS.border, lineWidth: 1))
+    }
+
+    private var filteredEntities: [Entity] {
+        let q = model.query.trimmingCharacters(in: .whitespaces)
+        if q.isEmpty { return model.entities }
+        return model.entities.filter { $0.text.localizedCaseInsensitiveContains(q) || model.typeName($0.type).contains(q) }
+    }
+
+    private func entityRow(_ e: Entity) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    TypeBadge(type: e.type, label: model.typeName(e.type))
+                    DSBadge(text: model.sourceLabel(e.source), kind: .outline)
+                    if let cid = e.corefId, !cid.isEmpty {
+                        DSBadge(text: "同组", kind: .outline)
+                    }
+                }
+                Text(e.text)
+                    .font(.system(size: DS.textSmall))
+                    .foregroundStyle(e.selected ? DS.foreground : DS.foregroundSubtle)
+                    .strikethrough(!e.selected)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+            }
+            Spacer(minLength: 0)
+            DSIconButton(systemImage: "xmark") {
+                if let idx = model.entities.firstIndex(where: { $0.id == e.id }) {
+                    model.entities.remove(at: idx)
+                }
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(highlighted == e.id ? DS.secondary : DS.background)
+        .contentShape(Rectangle())
+        .onTapGesture { model.toggle(e) }
+    }
+}
+
+// MARK: - Result stage — mirrors PlaygroundResult (black hero banner + compare panes + mapping rail)
+
+struct ResultStageView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                heroBanner
+                // 质量报告 collapsible row
+                HStack {
+                    Text("质量报告").font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.foreground)
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.system(size: 9)).foregroundStyle(DS.mutedForeground)
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 36)
+                .background(DS.card)
+                .clipShape(RoundedRectangle(cornerRadius: DS.radiusXl))
+                .overlay(RoundedRectangle(cornerRadius: DS.radiusXl).strokeBorder(DS.border, lineWidth: 1))
+
+                HStack(alignment: .top, spacing: 12) {
+                    comparePane(title: "原始内容", text: model.content, isOriginal: true)
+                    comparePane(title: "匿名化结果", text: model.outcome?.redactedText ?? "(二进制文件 — 已生成脱敏产物)", isOriginal: false)
+                    mappingRail
+                        .frame(width: 256)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .background(DS.background)
+    }
+
+    private var heroBanner: some View {
+        HStack(alignment: .center, spacing: 14) {
+            Circle()
+                .fill(Color.white.opacity(0.1))
+                .frame(width: 34, height: 34)
+                .overlay(Image(systemName: "checkmark.shield").font(.system(size: 14)).foregroundStyle(.white))
+            VStack(alignment: .leading, spacing: 5) {
+                Text("匿名化完成").font(.system(size: DS.text13, weight: .semibold)).foregroundStyle(.white)
+                Text("已处理 \(model.outcome?.redactedCount ?? 0) 个敏感项")
+                    .font(.system(size: DS.text2xs)).foregroundStyle(.white.opacity(0.75))
+                HStack(spacing: 4) {
+                    miniStep(1, "识别")
+                    miniStep(2, "复核")
+                    miniStep(3, "导出")
+                }
+                Text("先复核高亮内容，确认无误后导出。")
+                    .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55))
+            }
+            Spacer()
+            DSButton(title: "返回编辑", variant: .secondary, height: 30) { model.stage = .preview }
+            DSButton(title: "处理新文件", variant: .secondary, height: 30) { model.resetToUpload() }
+            Button {
+                model.saveResult()
+            } label: {
+                Text("下载文件").font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.foreground)
+                    .padding(.horizontal, 12).frame(height: 30)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: DS.radiusMd))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .background(Color(hex: 0x09090B))
+        .clipShape(RoundedRectangle(cornerRadius: DS.radiusXl))
+    }
+
+    private func miniStep(_ n: Int, _ label: String) -> some View {
+        HStack(spacing: 4) {
+            Text("\(n)").font(.system(size: 9, weight: .semibold))
+                .frame(width: 13, height: 13)
+                .background(Color.white.opacity(0.14))
+                .clipShape(Circle())
+            Text(label).font(.system(size: 10.5))
+        }
+        .foregroundStyle(.white.opacity(0.85))
+        .padding(.horizontal, 7)
+        .frame(height: 20)
+        .background(Color.white.opacity(0.08))
+        .clipShape(Capsule())
+    }
+
+    private func comparePane(title: String, text: String, isOriginal: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(title).font(.system(size: DS.text13, weight: .semibold)).foregroundStyle(DS.foreground)
+                Spacer()
+            }
+            .padding(.horizontal, 16).frame(height: 42)
+            Divider().overlay(DS.border)
+            ScrollView {
+                if isOriginal {
+                    let attributed = highlightedOriginal(text)
+                    Text(attributed)
+                        .font(.system(size: DS.textSmall))
+                        .lineSpacing(8)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                } else {
+                    Text(text)
+                        .font(.system(size: DS.textSmall))
+                        .lineSpacing(8)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                }
+            }
+            .frame(minHeight: 420, maxHeight: 640)
+        }
+        .frame(maxWidth: .infinity)
+        .background(DS.card)
+        .clipShape(RoundedRectangle(cornerRadius: DS.radiusXl))
+        .overlay(RoundedRectangle(cornerRadius: DS.radiusXl).strokeBorder(DS.border, lineWidth: 1))
+    }
+
+    private func highlightedOriginal(_ text: String) -> AttributedString {
+        let ns = text as NSString
+        var marks: [(Int, Int)] = []
+        for e in model.entities where !e.text.isEmpty {
+            let r = ns.range(of: e.text)
+            if r.location != NSNotFound { marks.append((r.location, r.location + r.length)) }
+        }
+        marks.sort { $0.0 < $1.0 }
+        var out = AttributedString()
+        var cursor = 0
+        for (s0, e0) in marks {
+            if s0 < cursor { continue }
+            if s0 > cursor { out += AttributedString(ns.substring(with: NSRange(location: cursor, length: s0 - cursor))) }
+            var piece = AttributedString(ns.substring(with: NSRange(location: s0, length: e0 - s0)))
+            piece.foregroundColor = DS.foregroundSubtle
+            piece.underlineStyle = .single
+            out += piece
+            cursor = e0
+        }
+        if cursor < ns.length {
+            out += AttributedString(ns.substring(with: NSRange(location: cursor, length: ns.length - cursor)))
+        }
+        return out
+    }
+
+    private var mappingRail: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("映射记录").font(.system(size: DS.text13, weight: .semibold)).foregroundStyle(DS.foreground)
+                Spacer()
+                Text("\(model.outcome?.entityMap.count ?? 0)").font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground)
+            }
+            .padding(.horizontal, 14).frame(height: 42)
+            Divider().overlay(DS.border)
+            ScrollView {
+                LazyVStack(spacing: 6) {
+                    ForEach(Array((model.outcome?.entityMap ?? [:]).keys.sorted()), id: \.self) { k in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(alignment: .top) {
+                                Text(k).font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.foreground).lineLimit(1)
+                                Spacer()
+                                Text("1×").font(.system(size: 9)).foregroundStyle(DS.mutedForeground)
+                            }
+                            Text("→ \(model.outcome?.entityMap[k] ?? "")")
+                                .font(.system(size: 10.5)).foregroundStyle(DS.mutedForeground).lineLimit(1)
+                        }
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(DS.secondary.opacity(0.6))
+                        .clipShape(RoundedRectangle(cornerRadius: DS.radiusLg))
+                    }
+                }
+                .padding(10)
+            }
+            .frame(minHeight: 420, maxHeight: 640)
+        }
+        .background(DS.card)
+        .clipShape(RoundedRectangle(cornerRadius: DS.radiusXl))
+        .overlay(RoundedRectangle(cornerRadius: DS.radiusXl).strokeBorder(DS.border, lineWidth: 1))
+    }
+}
+
+extension HybridNERService {
+    static func defaultEnabledTypesCount() -> Int { defaultEntityTypes().count }
+}

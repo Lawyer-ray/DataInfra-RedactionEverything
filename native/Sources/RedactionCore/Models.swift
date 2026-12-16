@@ -212,3 +212,10 @@ public final class TypeRegistry: @unchecked Sendable {
         entries.filter { $0.value.defaultEnabled }.map { $0.key }.sorted()
     }
 }
+
+
+/// Abstraction so pipelines (app/CLI) don't depend on RedactionNER directly.
+public protocol HybridNERLike: Sendable {
+    /// Run OCR+HaS NER over a page's OCR block texts; returns (type, text) entities.
+    func extractScanBlocks(blockTexts: [String]) async -> [(type: String, text: String)]
+}
