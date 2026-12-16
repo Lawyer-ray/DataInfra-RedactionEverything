@@ -68,6 +68,14 @@ public struct GoldenRegion: Codable, Sendable {
     public var sourceDetail: String?
     public var text: String?
 
+    public init(page: Int, id: String?, type: String, x: Double, y: Double, width: Double,
+                height: Double, confidence: Double?, source: String?, sourceDetail: String?, text: String?) {
+        self.page = page; self.id = id; self.type = type
+        self.x = x; self.y = y; self.width = width; self.height = height
+        self.confidence = confidence; self.source = source
+        self.sourceDetail = sourceDetail; self.text = text
+    }
+
     enum CodingKeys: String, CodingKey {
         case page, id, type, x, y, width, height, confidence, source, text
         case sourceDetail = "source_detail"

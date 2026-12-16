@@ -149,7 +149,12 @@ public struct RenderedBitmap: Sendable {
     public let bgra: Data   // width*height*4, BGRA order (FPDFBitmap_BGRA)
 }
 
-public func pdfiumRenderPage(data: Data, pageIndex: Int, maxSide: Int) throws -> RenderedBitmap {
+public func pdfiumRenderPage(data: Data, pageIndex: Int, dpi: Double) throws -> RenderedBitmap {
+    let scale = dpi / 72.0
+    return try pdfiumRenderPageScaled(data: data, pageIndex: pageIndex, scale: scale)
+}
+
+public func pdfiumRenderPageScaled(data: Data, pageIndex: Int, scale: Double) throws -> RenderedBitmap {
     try withPDFium {
         try withPDFiumDocument(data: data) { doc in
             let pageCount = Int(FPDF_GetPageCount(doc))
@@ -162,7 +167,6 @@ public func pdfiumRenderPage(data: Data, pageIndex: Int, maxSide: Int) throws ->
             defer { FPDF_ClosePage(page) }
             let wpt = Double(FPDF_GetPageWidthF(page))
             let hpt = Double(FPDF_GetPageHeightF(page))
-            let scale = Double(maxSide) / max(wpt, hpt, 1.0)
             let w = max(1, Int((wpt * scale).rounded()))
             let h = max(1, Int((hpt * scale).rounded()))
             // FPDFBitmap_BGRA = 4

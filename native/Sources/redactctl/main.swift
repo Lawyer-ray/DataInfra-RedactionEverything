@@ -5,6 +5,7 @@ import RedactionCore
 import RedactionDocIO
 import RedactionOCR
 import RedactionNER
+import RedactionPDF
 import ImageIO
 import Vision
 
@@ -434,6 +435,115 @@ func cmdNER(_ args: [String]) throws {
     else { try data.write(to: URL(fileURLWithPath: outPath)); print("wrote \(outPath) entities=\(entities.count)") }
 }
 
+/// Adapter so NativeScannedPipeline can call RedactionNER's OCR+HaS service.
+struct RedactionNERAdapter: HybridNERLike {
+    let service: OcrHasNerService
+    func extractScanBlocks(blockTexts: [String]) async -> [(type: String, text: String)] {
+        return await service.analyze(blockTexts: blockTexts)
+    }
+}
+
+func cmdGoldenScan(_ args: [String]) throws {
+    // redactctl golden-scan --pdf <scanned.pdf> --model <gguf> --out <golden.json> [--dpi 150]
+    var pdfPath = ""
+    var model = ""
+    var outPath = ""
+    var dpi = 150.0
+    var i = 0
+    while i < args.count {
+        if args[i] == "--pdf", i + 1 < args.count { pdfPath = args[i+1]; i += 2 }
+        else if args[i] == "--model", i + 1 < args.count { model = args[i+1]; i += 2 }
+        else if args[i] == "--out", i + 1 < args.count { outPath = args[i+1]; i += 2 }
+        else if args[i] == "--dpi", i + 1 < args.count { dpi = Double(args[i+1]) ?? 150; i += 2 }
+        else { i += 1 }
+    }
+    let pdfData = try Data(contentsOf: URL(fileURLWithPath: pdfPath))
+    let nerAdapter: HybridNERLike?
+    if model.isEmpty {
+        nerAdapter = nil
+    } else {
+        let engine = try HaSNerEngine(modelPath: model)
+        nerAdapter = RedactionNERAdapter(service: OcrHasNerService(engine: engine))
+    }
+    let artifact: GoldenArtifact = try runSync { () async -> GoldenArtifact in
+        do {
+            return try await NativeScannedGolden.build(pdfPath: pdfPath, pdfData: pdfData, ner: nerAdapter, dpi: dpi)
+        } catch {
+            FileHandle.standardError.write(Data("golden-scan error: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+    let enc = JSONEncoder()
+    enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+    let data = try enc.encode(artifact)
+    try data.write(to: URL(fileURLWithPath: outPath))
+    print("wrote \(outPath) ocr=\(artifact.ocrBoxes.count) entities=\(artifact.entities.count) regions=\(artifact.regions.count)")
+}
+
+func cmdPagescan(_ args: [String]) throws {
+    // redactctl pagescan --pdf <scanned.pdf> --page 1 [--model gguf] [--out json]
+    var pdfPath = ""
+    var page = 1
+    var model = ""
+    var outPath = ""
+    var dpi = 150.0
+    var i = 0
+    while i < args.count {
+        if args[i] == "--pdf", i + 1 < args.count { pdfPath = args[i+1]; i += 2 }
+        else if args[i] == "--page", i + 1 < args.count { page = Int(args[i+1]) ?? 1; i += 2 }
+        else if args[i] == "--model", i + 1 < args.count { model = args[i+1]; i += 2 }
+        else if args[i] == "--out", i + 1 < args.count { outPath = args[i+1]; i += 2 }
+        else if args[i] == "--dpi", i + 1 < args.count { dpi = Double(args[i+1]) ?? 150; i += 2 }
+        else { i += 1 }
+    }
+    let pdfData = try Data(contentsOf: URL(fileURLWithPath: pdfPath))
+    let nerAdapter: HybridNERLike?
+    if model.isEmpty {
+        nerAdapter = nil
+    } else {
+        let engine = try HaSNerEngine(modelPath: model)
+        let svc = OcrHasNerService(engine: engine)
+        nerAdapter = RedactionNERAdapter(service: svc)
+    }
+    let result: ScannedPageResult = try runSync { () async -> ScannedPageResult in
+        do {
+            return try await NativeScannedPipeline.processPage(
+                pdfData: pdfData, pageIndex: page - 1, dpi: dpi, ner: nerAdapter)
+        } catch {
+            FileHandle.standardError.write(Data("pagescan error: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+    let W = Double(result.pageWidth), H = Double(result.pageHeight)
+    let boxDicts: [[String: Any]] = result.boxes.map { (b: OCRBox) -> [String: Any] in
+        var d: [String: Any] = [:]
+        d["text"] = b.text; d["x"] = b.x; d["y"] = b.y; d["width"] = b.width; d["height"] = b.height
+        d["confidence"] = b.confidence; d["label"] = b.label
+        return d
+    }
+    let regionDicts: [[String: Any]] = result.regions.map { (r: SensitiveRegion) -> [String: Any] in
+        var d: [String: Any] = [:]
+        d["type"] = r.entityType; d["text"] = r.text
+        d["x"] = Double(r.left) / W; d["y"] = Double(r.top) / H
+        d["width"] = Double(r.width) / W; d["height"] = Double(r.height) / H
+        return d
+    }
+    let entityDicts: [[String: Any]] = result.entities.map { (e: (type: String, text: String)) -> [String: Any] in
+        var d: [String: Any] = [:]
+        d["type"] = e.type; d["text"] = e.text
+        return d
+    }
+    let obj: [String: Any] = [
+        "page": result.page, "page_width": result.pageWidth, "page_height": result.pageHeight,
+        "render_ms": result.renderMs, "ocr_ms": result.ocrMs, "ner_ms": result.nerMs,
+        "match_ms": result.matchMs, "ocr_boxes": boxDicts, "entities": entityDicts,
+        "regions": regionDicts,
+    ]
+    let data = try JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys])
+    if outPath.isEmpty { print(String(decoding: data, as: UTF8.self)) }
+    else { try data.write(to: URL(fileURLWithPath: outPath)); print("wrote \(outPath) boxes=\(boxDicts.count) regions=\(regionDicts.count)") }
+}
+
 func runSync<T>(_ op: @escaping @Sendable () async -> T) -> T {
     let sem = DispatchSemaphore(value: 0)
     var result: T!
@@ -459,6 +569,8 @@ do {
     case "rules": cmdRules(rest)
     case "ocr": try cmdOCR(rest)
     case "ner": try cmdNER(rest)
+    case "pagescan": try cmdPagescan(rest)
+    case "golden-scan": try cmdGoldenScan(rest)
     default:
         print("unknown command: \(cmd)")
         exit(1)

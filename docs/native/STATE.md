@@ -2,19 +2,43 @@
 
 > 每次阶段推进更新本文件。日期：2026-12-16（Phase 0 进行中）
 
-## 当前阶段：Phase 0 完成基本盘 → Phase 0.5 spikes 进行中
+## 当前阶段：Phase 0/0.5 完成 → M1/M2/M4 已通过 golden gate → M3 待做
 
-| 阶段 | 状态 | Gate |
+> 更新：2026-12-16 23:xx CST（commit c6a7a3b + 后续工作区改动）
+
+| 阶段 | 状态 | Gate 结果 |
 |---|---|---|
-| Phase 0 侦察/基线/oracle 脚手架 | **进行中（~80%）** | 基线文档 + oracle schema + 脚本已建；待 golden 全量导出 |
-| Phase 0.5 技术 spikes（6 个） | **运行中**：spike1 OCR / spike2 CoreML / spike3 LLM / spike4 PDFium 已发；spike5 App 骨架 / spike6 oracle 对比框架与主会话并行做 | 每篇 go/no-go |
-| Phase 1 M1 无模型纵切 | 未开始 | |
-| Phase 2 M2 原生 OCR | 未开始 | |
-| Phase 3 M3 原生视觉 | 未开始 | |
-| Phase 4 M4 LLM NER | 未开始 | |
-| Phase 5 M5 PDF 脱敏与导出 | 未开始 | |
+| Phase 0 侦察/基线/oracle 脚手架 | **完成** | BASELINE/ORACLE_SCHEMA/DECISIONS/STATE/ISSUES；oracle_dump.py/bench_baseline.py/diff_golden.py；合成语料 + 全量 golden |
+| Phase 0.5 spikes（4 个并行 + 2 个主会话） | **完成** | spike1 OCR GO（CGImage 10/10 文本一致；CVPixelBuffer 4 处 1 字差异）；spike2 CoreML 混合（PP-LCNet/YOLO11n/YOLOWorld GO，DocLayoutV3 NO-GO→ORT C++）；spike3 llama.cpp GO（MLX NO-GO）；spike4 PDFium GO；spike5 骨架 = 现有 Package.swift + redactctl；spike6 对比框架 = GoldenKit + diff_golden.py |
+| Phase 1 M1 无模型纵切 | **完成（TXT/DOCX/ZIP/规则/替换/导出 + Core 单测 10/10）** | TXT replay PASS、DOCX replay PASS、TXT 全栈（原生 NER）PASS、0 漏删 |
+| Phase 2 M2 原生 OCR | **完成（Vision CGImage 路径，零拷贝评估记录）** | 10/10 页文本一致（vs Python sidecar）；`redactctl ocr --mode oracle` |
+| Phase 3 M3 原生视觉 | **未开始** | spike2 结论已备：PP-LCNet/PP-DocLayoutV3/YOLO11n YOLOWorld 转换+ORT 兜底待集成；Apple Vision 人脸/条码/文档分割；OpenCV 红章→Swift/Metal 评估 |
+| Phase 4 M4 LLM 同进程 NER | **完成（llama.cpp C API 静态链接）** | 16/16 实体与 oracle 完全一致（含 coref/offset）；OCR+HaS 扫描页 70/70 identity 0 漏检；2.4–2.9s/页 |
+| Phase 5 M5 PDF 脱敏与导出 | **部分**：PDFium 内容级脱敏模块已建（spike 4 验证 12/12）+ 扫描件 `pagescan` 已通；文本型 PDF golden、图片脱敏导出、批量打包、残余检查待做 | 进行中 |
 | Phase 6 M6a/b/c | 未开始 | |
 | Phase 7 M7 性能/加固/交付 | 未开始 | |
+
+## 已完成（可复现命令见 VERIFICATION.md）
+
+- **代码**：`native/Sources/RedactionCore`（Models/ReplacementStrategy/RuleEngine/TextRedactor/Golden/TypeRegistry 106 类）、`RedactionDocIO`（纯 Swift ZIP+XML DOCX 读/脱敏/写）、`RedactionOCR`（Vision OCR 双路径 + OCRGeometry 匹配 + 去重）、`RedactionNER`（CNER llama.cpp + HaSNerPrompt + HybridNERService + OcrHasNerService）、`RedactionPDF`（PDFium render/extract/content redact）、`redactctl`（parse/golden/redact/ocr/ner/pagescan/golden-scan/rules）。
+- **测试**：`cd native && swift test` → 10 tests, 0 failures。
+- **golden**：`native/corpus/golden/{text_contract,text_contract_docx,scanned_10p}.oracle.json`。
+- **验证结果**：`docs/native/VERIFICATION.md` §V-1..§V-6。
+
+## 接下来（主会话/下一 lane）
+
+1. M5 收尾：文本型 PDF 脱敏 golden（PDFium 内容级 + 残余检查）、图片脱敏（mosaic）导出、扫描 PDF 脱敏导出（mosaic 框用 regions）、导出后泄漏检查全通道。
+2. M3 原生视觉：Core ML 模型打包（doc_orientation FP16 0.67ms、signature_yolo11n NMS 13ms、yoloworld 40p 640 8ms）+ ONNX Runtime C++ 接 PP-DocLayoutV3（1s），Apple Vision faces/barcodes/docseg，红章/骑缝章 Swift+Accelerate/Metal；对齐 `vision_service` 输出与 golden。
+3. M6a SwiftUI App 壳（打开文件→实体复核→导出→历史），M7 打包 .app/性能。
+4. Reviewer subagent 审查每个阶段 gate。
+
+## 已知风险（见 ISSUES.md）
+
+- 渲染引擎差异：PDFium 渲染 + Vision OCR 在印章压字行产生 1 字差异（17 行/10 页）→ identity 不受影响（70/70）；若需 100% 文本一致统一渲染引擎。
+- PP-DocLayoutV3 仅 ORT 路径（Core ML NO-GO）；YOLOWorld prompt 烘焙 40 个固定。
+- XPC helper 隔离（PDFium）未实现（M5+加固）。
+- `.app` 未建（M6/M7）。
+- `redactctl` debug 构建性能数字（M7 用 release 复测）。
 
 ## 已完成（可复现）
 
