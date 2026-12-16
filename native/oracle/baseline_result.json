@@ -1,0 +1,120 @@
+{
+  "timestamp": "2026-12-16T22:00:52+0800",
+  "pdf": "/Users/huangsong21/Downloads/Coding/AI/DataInfra-RedactionEverything/native/corpus/scanned_10p.pdf",
+  "page_count": 10,
+  "concurrency": 6,
+  "parse_s": 0.008,
+  "vision_wall_s": 3.644,
+  "vision_per_page": [
+    {
+      "page": 1,
+      "status": 200,
+      "wall": 2.194
+    },
+    {
+      "page": 2,
+      "status": 200,
+      "wall": 2.352
+    },
+    {
+      "page": 3,
+      "status": 200,
+      "wall": 1.873
+    },
+    {
+      "page": 4,
+      "status": 200,
+      "wall": 2.517
+    },
+    {
+      "page": 5,
+      "status": 200,
+      "wall": 2.036
+    },
+    {
+      "page": 6,
+      "status": 200,
+      "wall": 2.561
+    },
+    {
+      "page": 7,
+      "status": 200,
+      "wall": 1.103
+    },
+    {
+      "page": 8,
+      "status": 200,
+      "wall": 1.333
+    },
+    {
+      "page": 9,
+      "status": 200,
+      "wall": 1.316
+    },
+    {
+      "page": 10,
+      "status": 200,
+      "wall": 1.29
+    }
+  ],
+  "segment_ms": {
+    "ocr_has": {
+      "mean": 507.6,
+      "max": 870,
+      "n": 10
+    },
+    "visual_features": {
+      "mean": 1675.9,
+      "max": 2320,
+      "n": 10
+    },
+    "pdf_render_ms": {
+      "mean": 268.6,
+      "max": 477,
+      "n": 10
+    },
+    "total": {
+      "mean": 1766.4,
+      "max": 2343,
+      "n": 10
+    }
+  },
+  "boxes_total": 146,
+  "box_types": {
+    "ADDRESS": 10,
+    "DATE": 20,
+    "INSTITUTION_NAME": 36,
+    "CREDIT_CODE": 10,
+    "BANK_CARD": 10,
+    "EMAIL": 10,
+    "ID_CARD": 10,
+    "PHONE": 10,
+    "AMOUNT": 10,
+    "PERSON": 10,
+    "official_seal": 10
+  },
+  "export_status": 200,
+  "export_wall_s": 0.559,
+  "rss_footprint_mb": {
+    "llama-server": {
+      "pid": "29664",
+      "footprint_mb": 1079
+    },
+    "mac_ocr": {
+      "pid": "29918",
+      "footprint_mb": 89
+    },
+    "mac_visual": {
+      "pid": "29752",
+      "footprint_mb": 4186
+    },
+    "uvicorn": {
+      "pid": "29927",
+      "footprint_mb": 511
+    },
+    "vite": {
+      "pid": "30136",
+      "footprint_mb": 123
+    }
+  }
+}

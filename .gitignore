@@ -141,3 +141,25 @@ deploy/offline/
 
 # make devctl 的 pidfile 目录（make up-bg / down）
 .run/
+
+# Native macOS rewrite (build artifacts, local model copies, venvs for dev-only spikes)
+native/.artifacts/
+native/build/
+native/DerivedData/
+native/**/.build/
+native/**/build/
+native/spikes/**/tmp/
+native/spikes/**/.venv*/
+native/spikes/**/node_modules/
+native/corpus/scanned_10p_pages/
+*.xcuserstate
+xcuserdata/
+native/.build/
+native/.build-*/
+native/ThirdParty/pdfium/
+native/ThirdParty/llama/
+native/ThirdParty/models/
+native/spikes/*/.build*/
+native/spikes/*/.venv*/
+native/spikes/*/vendor/
+native/ThirdParty/ort/
