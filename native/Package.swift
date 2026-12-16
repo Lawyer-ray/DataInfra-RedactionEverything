@@ -19,6 +19,23 @@ let package = Package(
     targets: [
         .systemLibrary(name: "CPDFium", path: "Sources/CPDFium"),
         .target(
+            name: "CORT",
+            path: "Sources/CORT",
+            publicHeadersPath: "include",
+            cSettings: [
+                .headerSearchPath("../../ThirdParty/ort/include"),
+            ],
+            linkerSettings: [
+                .unsafeFlags([
+                    "-L\(packageDir)/ThirdParty/ort/lib",
+                    "-Xlinker", "-rpath", "-Xlinker", "@loader_path/../../../../ThirdParty/ort/lib",
+                    "-Xlinker", "-rpath", "-Xlinker", "@loader_path/../../../ThirdParty/ort/lib",
+                    "-Xlinker", "-rpath", "-Xlinker", "\(packageDir)/ThirdParty/ort/lib",
+                    "-lonnxruntime",
+                ])
+            ]
+        ),
+        .target(
             name: "RedactionCore",
             resources: [.copy("Resources/type_registry.json")]
         ),
@@ -44,7 +61,7 @@ let package = Package(
             ]
         ),
         .target(name: "RedactionOCR", dependencies: ["RedactionCore"]),
-        .target(name: "RedactionVision", dependencies: ["RedactionCore"]),
+        .target(name: "RedactionVision", dependencies: ["RedactionCore", "CORT", "RedactionOCR"]),
         .target(name: "RedactionNER", dependencies: ["RedactionCore", "CNER"]),
         .target(
             name: "RedactionPDF",

@@ -6,6 +6,7 @@ import RedactionDocIO
 import RedactionOCR
 import RedactionNER
 import RedactionPDF
+import RedactionVision
 import ImageIO
 import Vision
 
@@ -190,7 +191,7 @@ func cmdGolden(_ args: [String]) throws {
         }
     }
 
-    if doExport && (parsed.kind == "txt" || parsed.kind == "docx") {
+    if doExport && (parsed.kind == "txt" || parsed.kind == "docx" || parsed.kind == "pdf_text") {
         let config = RedactionConfig()
         let selected = entities
         var output: Data
@@ -201,12 +202,25 @@ func cmdGolden(_ args: [String]) throws {
             output = Data(r.content.utf8)
             count = r.redactedCount
             entityMap = r.entityMap
-        } else {
+        } else if parsed.kind == "docx" {
             let doc = try DocxDocument(data: data)
             let (outData, n, map) = try doc.redacting(entities: selected, config: config)
             output = outData
             count = n
             entityMap = map
+        } else {
+            // pdf_text: content-level redaction via PDFium
+            let ctx = RedactionContext(mode: config.replacementMode)
+            var targets: [PDFRedactionTarget] = []
+            var seen = Set<String>()
+            for e in selected where !seen.contains(e.text) {
+                seen.insert(e.text)
+                targets.append(PDFRedactionTarget(text: e.text, replacement: ctx.getReplacement(e)))
+            }
+            let rep = try PDFContentRedactor.redact(data: data, targets: targets)
+            output = rep.output
+            count = rep.totalReplaced + rep.totalRemoved
+            entityMap = ctx.entityMap
         }
         let outName = "redacted_" + name
         let outURL = URL(fileURLWithPath: outPath).deletingLastPathComponent().appendingPathComponent(outName)
@@ -443,16 +457,161 @@ struct RedactionNERAdapter: HybridNERLike {
     }
 }
 
+func cmdGoldenImage(_ args: [String]) throws {
+    // redactctl golden-image --image <png> --model <gguf> --out <golden.json> [--export]
+    var imagePath = ""
+    var model = ""
+    var outPath = ""
+    var doExport = false
+    var i = 0
+    while i < args.count {
+        if args[i] == "--image", i + 1 < args.count { imagePath = args[i+1]; i += 2 }
+        else if args[i] == "--model", i + 1 < args.count { model = args[i+1]; i += 2 }
+        else if args[i] == "--out", i + 1 < args.count { outPath = args[i+1]; i += 2 }
+        else if args[i] == "--export" { doExport = true; i += 1 }
+        else { i += 1 }
+    }
+    let data = try Data(contentsOf: URL(fileURLWithPath: imagePath))
+    let adapter: HybridNERLike? = model.isEmpty ? nil : RedactionNERAdapter(service: OcrHasNerService(engine: try HaSNerEngine(modelPath: model)))
+    let artifact: GoldenArtifact = try runSync { () async -> GoldenArtifact in
+        do {
+            return try await NativeImageGolden.build(imagePath: imagePath, imageData: data, ner: adapter, withExport: doExport)
+        } catch {
+            FileHandle.standardError.write(Data("golden-image error: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+    let enc = JSONEncoder()
+    enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+    let out = try enc.encode(artifact)
+    try out.write(to: URL(fileURLWithPath: outPath))
+    print("wrote \(outPath) ocr=\(artifact.ocrBoxes.count) entities=\(artifact.entities.count) regions=\(artifact.regions.count)")
+}
+
+func cmdRedactPDFText(_ args: [String]) throws {
+    // redact-pdf-text --pdf <text.pdf> --entities-from <golden.json> --out <out.pdf> [--mode smart]
+    var pdfPath = ""
+    var entitiesPath = ""
+    var outPath = ""
+    var mode = "smart"
+    var i = 0
+    while i < args.count {
+        if args[i] == "--pdf", i + 1 < args.count { pdfPath = args[i+1]; i += 2 }
+        else if args[i] == "--entities-from", i + 1 < args.count { entitiesPath = args[i+1]; i += 2 }
+        else if args[i] == "--out", i + 1 < args.count { outPath = args[i+1]; i += 2 }
+        else if args[i] == "--mode", i + 1 < args.count { mode = args[i+1]; i += 2 }
+        else { i += 1 }
+    }
+    let data = try Data(contentsOf: URL(fileURLWithPath: pdfPath))
+    let gdata = try Data(contentsOf: URL(fileURLWithPath: entitiesPath))
+    let golden = try JSONDecoder().decode(GoldenArtifact.self, from: gdata)
+    let entities: [Entity] = golden.entities.map { ge in
+        Entity(id: ge.id ?? "e", text: ge.text, type: ge.type, start: ge.start, end: ge.end,
+               page: ge.page, confidence: ge.confidence,
+               source: EntitySource(rawValue: ge.source) ?? .has, corefId: ge.corefId)
+    }
+    let cfg = RedactionConfig(replacementMode: ReplacementMode(rawValue: mode) ?? .smart)
+    // Build replacement map via RedactionContext (same as oracle preview map).
+    let ctx = RedactionContext(mode: cfg.replacementMode)
+    var targets: [PDFRedactionTarget] = []
+    var seen = Set<String>()
+    for e in entities where !seen.contains(e.text) {
+        seen.insert(e.text)
+        targets.append(PDFRedactionTarget(text: e.text, replacement: ctx.getReplacement(e)))
+    }
+    let t0 = Date()
+    let report = try PDFContentRedactor.redact(data: data, targets: targets)
+    let ms = Date().timeIntervalSince(t0) * 1000
+    try report.output.write(to: URL(fileURLWithPath: outPath))
+    print(String(format: "wrote %@ pages=%d replaced=%d removed=%d bytes %d->%d in %.0fms",
+                 outPath, report.pageCount, report.totalReplaced, report.totalRemoved,
+                 report.bytesIn, report.bytesOut, ms))
+}
+
+func cmdRedactScan(_ args: [String]) throws {
+    // redact-scan --pdf <scanned.pdf> --regions <golden.json> --out <redacted.pdf> [--method mosaic] [--strength 75]
+    var pdfPath = ""
+    var regionsPath = ""
+    var outPath = ""
+    var method = "mosaic"
+    var strength = 75
+    var i = 0
+    while i < args.count {
+        if args[i] == "--pdf", i + 1 < args.count { pdfPath = args[i+1]; i += 2 }
+        else if args[i] == "--regions", i + 1 < args.count { regionsPath = args[i+1]; i += 2 }
+        else if args[i] == "--out", i + 1 < args.count { outPath = args[i+1]; i += 2 }
+        else if args[i] == "--method", i + 1 < args.count { method = args[i+1]; i += 2 }
+        else if args[i] == "--strength", i + 1 < args.count { strength = Int(args[i+1]) ?? 75; i += 2 }
+        else { i += 1 }
+    }
+    let data = try Data(contentsOf: URL(fileURLWithPath: pdfPath))
+    let gdata = try Data(contentsOf: URL(fileURLWithPath: regionsPath))
+    let golden = try JSONDecoder().decode(GoldenArtifact.self, from: gdata)
+    var byPage: [Int: [(x: Double, y: Double, width: Double, height: Double)]] = [:]
+    for r in golden.regions {
+        byPage[r.page, default: []].append((r.x, r.y, r.width, r.height))
+    }
+    for e in golden.entities {
+        if let b = e.box { byPage[e.page, default: []].append((b.x, b.y, b.width, b.height)) }
+    }
+    let pageBoxes = byPage.map { PDFRasterRedactor.PageBoxes(page: $0.key, boxes: $0.value) }
+    let opts = ImageRedactionOptions(method: ImageRedactionMethod(rawValue: method) ?? .mosaic,
+                                     strength: strength)
+    let t0 = Date()
+    let res = try PDFRasterRedactor.redact(data: data, boxesByPage: pageBoxes, options: opts)
+    let ms = Date().timeIntervalSince(t0) * 1000
+    try res.output.write(to: URL(fileURLWithPath: outPath))
+    print(String(format: "wrote %@ pages=%d bytes %d->%d in %.0fms", outPath, res.pages, res.bytesIn, res.bytesOut, ms))
+}
+
+func cmdSeal(_ args: [String]) throws {
+    // redactctl seal --pdf <file> [--page 1] [--model PP-DocLayoutV3.onnx] [--dpi 150] [--out json]
+    var pdfPath = ""
+    var page = 1
+    var model = "backend/models/vision/pp_doclayoutv3/PP-DocLayoutV3.onnx"
+    var dpi = 150.0
+    var outPath = ""
+    var i = 0
+    while i < args.count {
+        if args[i] == "--pdf", i + 1 < args.count { pdfPath = args[i+1]; i += 2 }
+        else if args[i] == "--page", i + 1 < args.count { page = Int(args[i+1]) ?? 1; i += 2 }
+        else if args[i] == "--model", i + 1 < args.count { model = args[i+1]; i += 2 }
+        else if args[i] == "--dpi", i + 1 < args.count { dpi = Double(args[i+1]) ?? 150; i += 2 }
+        else if args[i] == "--out", i + 1 < args.count { outPath = args[i+1]; i += 2 }
+        else { i += 1 }
+    }
+    let data = try Data(contentsOf: URL(fileURLWithPath: pdfPath))
+    let t0 = Date()
+    let bmp = try pdfiumRenderPage(data: data, pageIndex: page - 1, dpi: dpi)
+    let renderMs = Date().timeIntervalSince(t0) * 1000
+    let detector = try DocLayoutSealDetector(modelPath: model)
+    let t1 = Date()
+    let dets = try detector.detectSeals(pixels: NativeVisualPipeline.rgba(from: bmp), width: bmp.width, height: bmp.height)
+    let inferMs = Date().timeIntervalSince(t1) * 1000
+    let obj: [String: Any] = [
+        "page": page, "width": bmp.width, "height": bmp.height,
+        "render_ms": renderMs, "infer_ms": inferMs,
+        "seals": dets.map { d in
+            ["x": d.x, "y": d.y, "width": d.width, "height": d.height, "confidence": d.confidence] as [String: Any]
+        }
+    ]
+    let out = try JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys])
+    if outPath.isEmpty { print(String(decoding: out, as: UTF8.self)) }
+    else { try out.write(to: URL(fileURLWithPath: outPath)); print("wrote \(outPath) seals=\(dets.count)") }
+}
+
 func cmdGoldenScan(_ args: [String]) throws {
     // redactctl golden-scan --pdf <scanned.pdf> --model <gguf> --out <golden.json> [--dpi 150]
     var pdfPath = ""
     var model = ""
     var outPath = ""
     var dpi = 150.0
+    var sealModel = "backend/models/vision/pp_doclayoutv3/PP-DocLayoutV3.onnx"
     var i = 0
     while i < args.count {
         if args[i] == "--pdf", i + 1 < args.count { pdfPath = args[i+1]; i += 2 }
         else if args[i] == "--model", i + 1 < args.count { model = args[i+1]; i += 2 }
+        else if args[i] == "--seal-model", i + 1 < args.count { sealModel = args[i+1]; i += 2 }
         else if args[i] == "--out", i + 1 < args.count { outPath = args[i+1]; i += 2 }
         else if args[i] == "--dpi", i + 1 < args.count { dpi = Double(args[i+1]) ?? 150; i += 2 }
         else { i += 1 }
@@ -467,7 +626,8 @@ func cmdGoldenScan(_ args: [String]) throws {
     }
     let artifact: GoldenArtifact = try runSync { () async -> GoldenArtifact in
         do {
-            return try await NativeScannedGolden.build(pdfPath: pdfPath, pdfData: pdfData, ner: nerAdapter, dpi: dpi)
+            let sealPath = FileManager.default.fileExists(atPath: sealModel) ? sealModel : nil
+            return try await NativeScannedGolden.build(pdfPath: pdfPath, pdfData: pdfData, ner: nerAdapter, dpi: dpi, sealModelPath: sealPath)
         } catch {
             FileHandle.standardError.write(Data("golden-scan error: \(error)\n".utf8))
             exit(1)
@@ -571,6 +731,10 @@ do {
     case "ner": try cmdNER(rest)
     case "pagescan": try cmdPagescan(rest)
     case "golden-scan": try cmdGoldenScan(rest)
+    case "seal": try cmdSeal(rest)
+    case "redact-scan": try cmdRedactScan(rest)
+    case "redact-pdf-text": try cmdRedactPDFText(rest)
+    case "golden-image": try cmdGoldenImage(rest)
     default:
         print("unknown command: \(cmd)")
         exit(1)

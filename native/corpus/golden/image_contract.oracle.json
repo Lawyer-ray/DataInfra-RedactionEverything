@@ -1,0 +1,290 @@
+{
+ "schema_version": "oracle-v1",
+ "producer": "python-oracle",
+ "generated_at": "2026-12-16T22:53:55+0800",
+ "artifact": {
+  "name": "image_contract.png",
+  "kind": "image",
+  "sha256": "8ab24802be294aed67e6e715980cb7e7e7ddce05672d5a718101057d34deac8f",
+  "bytes": 295302,
+  "pages": 1,
+  "page_size_px": [
+   1240,
+   1753
+  ]
+ },
+ "parse": {
+  "file_type": "image",
+  "is_scanned": true,
+  "page_count": 1,
+  "pages_text": null
+ },
+ "ocr_boxes": [],
+ "entities": [
+  {
+   "page": 1,
+   "id": "ocr_0_dd3427b2",
+   "type": "ADDRESS",
+   "text": "北京市海淀区中关村大街27号3层301室",
+   "start": 0,
+   "end": 0,
+   "confidence": 1.0,
+   "source": "has",
+   "coref_id": "coref_ocr_4bf08393",
+   "box": {
+    "x": 0.23548387096774193,
+    "y": 0.291500285225328,
+    "width": 0.575,
+    "height": 0.02452937820878494
+   }
+  },
+  {
+   "page": 1,
+   "id": "ocr_1_62762ffd",
+   "type": "DATE",
+   "text": "2026年1月15日起至2026年12月31日止",
+   "start": 0,
+   "end": 0,
+   "confidence": 1.0,
+   "source": "has",
+   "coref_id": null,
+   "box": {
+    "x": 0.19112903225806452,
+    "y": 0.5305191100969766,
+    "width": 0.55,
+    "height": 0.02452937820878494
+   }
+  },
+  {
+   "page": 1,
+   "id": "ocr_2_ac9749f8",
+   "type": "INSTITUTION_NAME",
+   "text": "中国工商银行上海分行营业部",
+   "start": 0,
+   "end": 0,
+   "confidence": 1.0,
+   "source": "has",
+   "coref_id": "coref_ocr_389dd953",
+   "box": {
+    "x": 0.19032258064516128,
+    "y": 0.6942384483742157,
+    "width": 0.3774193548387097,
+    "height": 0.027381631488876214
+   }
+  },
+  {
+   "page": 1,
+   "id": "ocr_3_6c565a40",
+   "type": "CREDIT_CODE",
+   "text": "91310115MA1H7X8K2P",
+   "start": 0,
+   "end": 0,
+   "confidence": 1.0,
+   "source": "has",
+   "coref_id": "coref_ocr_215296cd",
+   "box": {
+    "x": 0.36451612903225805,
+    "y": 0.35881346263548203,
+    "width": 0.3967741935483871,
+    "height": 0.02452937820878494
+   }
+  },
+  {
+   "page": 1,
+   "id": "ocr_4_35405675",
+   "type": "INSTITUTION_NAME",
+   "text": "北京数联智能科技有限公司",
+   "start": 0,
+   "end": 0,
+   "confidence": 1.0,
+   "source": "has",
+   "coref_id": "coref_ocr_3c4c11be",
+   "box": {
+    "x": 0.1693548387096774,
+    "y": 0.12036508841985168,
+    "width": 0.38467741935483873,
+    "height": 0.02452937820878494
+   }
+  },
+  {
+   "page": 1,
+   "id": "ocr_5_306a1dc2",
+   "type": "BANK_CARD",
+   "text": "6222021001112223331",
+   "start": 0,
+   "end": 0,
+   "confidence": 1.0,
+   "source": "has",
+   "coref_id": null,
+   "box": {
+    "x": 0.2346774193548387,
+    "y": 0.32515687393040504,
+    "width": 0.3935483870967742,
+    "height": 0.022818026240730177
+   }
+  },
+  {
+   "page": 1,
+   "id": "ocr_6_fdd1e0bf",
+   "type": "ID_CARD",
+   "text": "31010119880312456X",
+   "start": 0,
+   "end": 0,
+   "confidence": 1.0,
+   "source": "has",
+   "coref_id": null,
+   "box": {
+    "x": 0.2346774193548387,
+    "y": 0.2567027952082145,
+    "width": 0.38064516129032255,
+    "height": 0.02338847689674843
+   }
+  },
+  {
+   "page": 1,
+   "id": "ocr_7_9fa50943",
+   "type": "EMAIL",
+   "text": "wanglina@shulian.com",
+   "start": 0,
+   "end": 0,
+   "confidence": 1.0,
+   "source": "has",
+   "coref_id": null,
+   "box": {
+    "x": 0.23548387096774193,
+    "y": 0.22361665715915574,
+    "width": 0.3532258064516129,
+    "height": 0.02452937820878494
+   }
+  },
+  {
+   "page": 1,
+   "id": "ocr_8_ca56d4dd",
+   "type": "PHONE",
+   "text": "13811112222",
+   "start": 0,
+   "end": 0,
+   "confidence": 1.0,
+   "source": "has",
+   "coref_id": null,
+   "box": {
+    "x": 0.23870967741935484,
+    "y": 0.18824871648602395,
+    "width": 0.22661290322580646,
+    "height": 0.02338847689674843
+   }
+  },
+  {
+   "page": 1,
+   "id": "ocr_9_8d08b82d",
+   "type": "DATE",
+   "text": "2026年1月10日",
+   "start": 0,
+   "end": 0,
+   "confidence": 1.0,
+   "source": "has",
+   "coref_id": null,
+   "box": {
+    "x": 0.22096774193548388,
+    "y": 0.9241300627495722,
+    "width": 0.2161290322580645,
+    "height": 0.02167712492869367
+   }
+  },
+  {
+   "page": 1,
+   "id": "ocr_10_7e177df7",
+   "type": "AMOUNT",
+   "text": "叁拾万元整",
+   "start": 0,
+   "end": 0,
+   "confidence": 1.0,
+   "source": "has",
+   "coref_id": "coref_ocr_3edc2089",
+   "box": {
+    "x": 0.27983870967741936,
+    "y": 0.5636052481460354,
+    "width": 0.1443548387096774,
+    "height": 0.026240730176839703
+   }
+  },
+  {
+   "page": 1,
+   "id": "ocr_11_d3f28efa",
+   "type": "INSTITUTION_NAME",
+   "text": "数联智能科",
+   "start": 0,
+   "end": 0,
+   "confidence": 1.0,
+   "source": "has",
+   "coref_id": "coref_ocr_3c4c11be",
+   "box": {
+    "x": 0.6838709677419355,
+    "y": 0.8265830005704506,
+    "width": 0.13709677419354838,
+    "height": 0.027381631488876214
+   }
+  },
+  {
+   "page": 1,
+   "id": "ocr_12_e0fe63ac",
+   "type": "INSTITUTION_NAME",
+   "text": "人民法院",
+   "start": 0,
+   "end": 0,
+   "confidence": 1.0,
+   "source": "has",
+   "coref_id": "coref_ocr_bc313f09",
+   "box": {
+    "x": 0.45645161290322583,
+    "y": 0.8265830005704506,
+    "width": 0.11129032258064517,
+    "height": 0.027381631488876214
+   }
+  },
+  {
+   "page": 1,
+   "id": "ocr_13_708c768a",
+   "type": "PERSON",
+   "text": "张建国",
+   "start": 0,
+   "end": 0,
+   "confidence": 1.0,
+   "source": "has",
+   "coref_id": "coref_ocr_113841b9",
+   "box": {
+    "x": 0.2661290322580645,
+    "y": 0.15345122646891043,
+    "width": 0.09516129032258064,
+    "height": 0.02452937820878494
+   }
+  }
+ ],
+ "regions": [
+  {
+   "page": 1,
+   "id": "locate_47ef3ba9",
+   "type": "official_seal",
+   "x": 0.6243093922651933,
+   "y": 0.790625,
+   "width": 0.20331491712707184,
+   "height": 0.13046875,
+   "confidence": 0.8719,
+   "source": "visual_features",
+   "source_detail": "locate_anything:detect",
+   "text": "公章"
+  }
+ ],
+ "redaction": null,
+ "export": null,
+ "diagnostics": {
+  "vision_duration_ms_by_page": {
+   "1": {
+    "ocr_has": 5348,
+    "visual_features": 3758,
+    "total": 5364,
+    "request_total_ms": 5385
+   }
+  }
+ }
+}
