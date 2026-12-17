@@ -1,4 +1,5 @@
 import XCTest
+import SQLite3
 @testable import RedactionCore
 @testable import RedactionDocIO
 
@@ -113,5 +114,84 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(RuleEngine.isValidChineseIDCard("31010119880312456X"))
         XCTAssertFalse(RuleEngine.isValidChineseIDCard("310101198803124560"))
         XCTAssertTrue(RuleEngine.isValidChineseIDCard("110101199001011237"))
+    }
+}
+
+final class MissingFeatureTests: XCTestCase {
+    func testStructuredCSVReadProfileAndMask() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("structured_test_\(UUID().uuidString).csv")
+        let csv = "name,phone,email,id_card,amount,city\n张建国,13811112222,wanglina@shulian.com,31010119880312456X,12000,北京\n王丽娜,13922223333,lina.wang@example.com,110105196512087892,3500,上海\n"
+        try csv.write(to: tmp, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let ds = try StructuredEngine.readFile(path: tmp.path)
+        XCTAssertEqual(ds.count, 1)
+        XCTAssertEqual(ds[0].columns, ["name", "phone", "email", "id_card", "amount", "city"])
+        let table = try StructuredEngine.loadRows(ds[0], limit: 10)
+        let profiles = StructuredEngine.profile(ds[0], table: table)
+        let byName = Dictionary(uniqueKeysWithValues: profiles.map { ($0.name, $0) })
+        XCTAssertEqual(byName["phone"]?.entityType, "PHONE")
+        XCTAssertEqual(byName["email"]?.entityType, "EMAIL")
+        XCTAssertEqual(byName["id_card"]?.entityType, "ID_CARD")
+        XCTAssertEqual(byName["phone"]?.recommendedPolicy, "mask")
+        let policy = StructuredEngine.defaultPolicy(profiles)
+        let row = table.rows[0]
+        let redacted = StructuredEngine.redactRow(row, policy: policy, datasetID: ds[0].id)
+        XCTAssertEqual(StructuredEngine.maskValue("13811112222", entityType: "PHONE"), "138****2222")
+        XCTAssertFalse("\(redacted["phone"] ?? "")".contains("13811112222"))
+        XCTAssertFalse("\(redacted["email"] ?? "")".contains("wanglina@shulian.com"))
+        XCTAssertEqual(redacted["city"] as? String, "北京") // CUSTOM keep
+        let exported = try StructuredEngine.exportCSV(dataset: ds[0], policy: policy)
+        let out = String(decoding: exported, as: UTF8.self)
+        XCTAssertFalse(out.contains("13811112222"))
+        XCTAssertTrue(out.contains("138****2222"))
+    }
+
+    func testStructuredSQLiteRead() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("structured_test_\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(tmp.path, &db), SQLITE_OK)
+        sqlite3_exec(db, "CREATE TABLE t(name TEXT, phone TEXT); INSERT INTO t VALUES('张建国','13811112222');", nil, nil, nil)
+        sqlite3_close(db)
+        let ds = try StructuredEngine.readFile(path: tmp.path)
+        XCTAssertEqual(ds.first?.tableName, "t")
+        XCTAssertEqual(ds.first?.rowCount, 1)
+        let table = try StructuredEngine.loadRows(ds[0], limit: 10)
+        XCTAssertEqual(table.rows.first?["phone"] as? String, "13811112222")
+    }
+
+    func testBidModeDeletedPagesAndExemption() {
+        let texts: [Int: String] = [1: "封面", 2: "正文", 3: "监督评价卡 项目名称：xx"]
+        XCTAssertEqual(BidMode.deletedPages(pageTexts: texts, pageCount: 3), [1, 3])
+        XCTAssertEqual(BidMode.deletedPages(pageTexts: [1: "a", 2: "b"], pageCount: 2), [1])
+        XCTAssertEqual(BidMode.deletedPages(pageTexts: [1: "only"], pageCount: 1), [])
+        XCTAssertTrue(BidMode.isSupervisionCard("监督评价表"))
+        XCTAssertFalse(BidMode.isSupervisionCard("正文内容"))
+        var entities = [
+            Entity(id: "1", text: "北京数联智能科技有限公司", type: "INSTITUTION_NAME", start: 0, end: 12),
+            Entity(id: "2", text: "张建国", type: "PERSON", start: 0, end: 3),
+            Entity(id: "3", text: "数联智能", type: "ORG", start: 0, end: 4),
+        ]
+        let n = BidMode.exemptEntities(&entities, keepNames: ["北京数联智能科技有限公司"])
+        XCTAssertEqual(n, 2)
+        XCTAssertFalse(entities[0].selected)
+        XCTAssertTrue(entities[1].selected)
+        XCTAssertFalse(entities[2].selected)
+    }
+
+    func testWatermarkOverlayChangesPixels() {
+        var pixels = [UInt8](repeating: 255, count: 200 * 200 * 4)
+        Watermark.apply(to: &pixels, width: 200, height: 200, text: "仅供测试")
+        let changed = pixels.enumerated().filter { $0.offset % 4 != 3 && $0.element < 250 }.count
+        XCTAssertGreaterThan(changed, 0)
+    }
+
+    func testPresetStoreDefaults() {
+        let presets = ConfigStore.defaultPresets()
+        XCTAssertTrue(presets.contains { $0.id == "default_text" && $0.entityTypeIDs.count == 11 })
+        XCTAssertTrue(presets.contains { $0.kind == "vision" })
+        let types = ConfigStore.defaultEntityTypes()
+        XCTAssertGreaterThan(types.count, 50)
+        XCTAssertTrue(types.contains { $0.id == "PERSON" && $0.defaultEnabled })
     }
 }

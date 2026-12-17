@@ -53,7 +53,14 @@ enum DS {
     static let sigErr = Color(hex: 0xDC2626)
     static let sigIdle = Color(hex: 0x71717A)
     static let sigBlue = Color(hex: 0x2563EB)
+    static let sigYellow = Color(hex: 0xD97706)
+    static let inkGreen = Color(hex: 0x047857)
     static let zinc300 = Color(hex: 0xD4D4D8)
+    static let statusBlueBg = Color(hex: 0xEFF6FF)
+    static let statusPurple = Color(hex: 0x7C3AED)
+    static let statusPurpleBg = Color(hex: 0xF3E8FF)
+    static let inkBlue = Color(hex: 0x1D4ED8)
+    static let inkPurple = Color(hex: 0x6D28D9)
 
     static let successSurface = Color(hex: 0x10B981).opacity(0.08)
     static let successBorder = Color(hex: 0x10B981).opacity(0.22)
@@ -266,6 +273,61 @@ struct DSBadge: View {
                 RoundedRectangle(cornerRadius: DS.radiusSm)
                     .strokeBorder(kind == .outline ? DS.border : Color.clear, lineWidth: 1)
             )
+    }
+}
+
+/// Status pill (`.pill`): only 6 tones, dot optional.
+struct DSPill: View {
+    enum Tone { case green, yellow, red, blue, purple, neutral }
+    let text: String
+    var tone: Tone = .neutral
+    var dot: Bool = false
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if dot { Circle().fill(dotColor).frame(width: 5, height: 5) }
+            Text(text).font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(textColor).lineLimit(1)
+        }
+        .padding(.horizontal, 7).frame(height: 20)
+        .background(bgColor)
+        .clipShape(Capsule())
+        .overlay(Capsule().strokeBorder(borderColor, lineWidth: 1))
+    }
+    private var bgColor: Color {
+        switch tone {
+        case .green: return DS.successSurface
+        case .yellow: return DS.warningSurface
+        case .red: return DS.errorSurface
+        case .blue: return DS.statusBlueBg
+        case .purple: return DS.statusPurpleBg
+        case .neutral: return DS.secondary
+        }
+    }
+    private var textColor: Color {
+        switch tone {
+        case .green: return DS.successForeground
+        case .yellow: return DS.warningForeground
+        case .red: return DS.errorForeground
+        case .blue: return DS.inkBlue
+        case .purple: return DS.inkPurple
+        case .neutral: return DS.mutedForeground
+        }
+    }
+    private var dotColor: Color {
+        switch tone {
+        case .green: return DS.sigOk
+        case .yellow: return DS.sigWarn
+        case .red: return DS.sigErr
+        case .blue: return DS.sigBlue
+        case .purple: return DS.statusPurple
+        case .neutral: return DS.zinc300
+        }
+    }
+    private var borderColor: Color {
+        switch tone {
+        case .neutral: return DS.border
+        default: return textColor.opacity(0.25)
+        }
     }
 }
 

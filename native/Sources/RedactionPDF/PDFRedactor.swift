@@ -51,7 +51,8 @@ let PDFPageObjectTypeText: Int32 = 1
 
 public enum PDFContentRedactor {
     /// Produce a redacted PDF where every target is content-level removed.
-    public static func redact(data: Data, targets: [PDFRedactionTarget]) throws -> PDFRedactionReport {
+    public static func redact(data: Data, targets: [PDFRedactionTarget],
+                              watermarkText: String? = nil) throws -> PDFRedactionReport {
         let cleanTargets = targets.filter { !$0.text.isEmpty }
         guard !cleanTargets.isEmpty else {
             return PDFRedactionReport(pageCount: try pdfiumPageCount(data: data), pages: [],
@@ -70,6 +71,9 @@ public enum PDFContentRedactor {
                     }
                     do {
                         let rep = try redactPage(page: page, pageIndex: pageIndex, targets: cleanTargets)
+                        if let wm = watermarkText, !wm.trimmingCharacters(in: .whitespaces).isEmpty {
+                            addWatermark(to: page, doc: doc, text: wm)
+                        }
                         guard FPDFPage_GenerateContent(page) != 0 else {
                             throw PDFiumError.pdfium("FPDFPage_GenerateContent failed page \(pageIndex)")
                         }
@@ -87,6 +91,42 @@ public enum PDFContentRedactor {
                                           totalReplaced: totalReplaced, totalRemoved: totalRemoved,
                                           bytesIn: data.count, bytesOut: output.count, output: output)
             }
+        }
+    }
+
+    /// Tiled 30° grey watermark text objects (only Chinese font file ships on macOS).
+    private static func addWatermark(to page: FPDF_PAGE, doc: FPDF_DOCUMENT, text: String) {
+        guard let fontData = try? Data(contentsOf: URL(fileURLWithPath: "/System/Library/Fonts/Hiragino Sans GB.ttc")) else { return }
+        let font = fontData.withUnsafeBytes { buf -> FPDF_FONT? in
+            guard let base = buf.bindMemory(to: UInt8.self).baseAddress else { return nil }
+            return FPDFText_LoadFont(doc, base, UInt32(fontData.count), 1, 1)
+        }
+        guard let font else { return }
+        let w = Double(FPDF_GetPageWidthF(page)), h = Double(FPDF_GetPageHeightF(page))
+        let fontSize = max(18.0, min(w, h) / 16.0)
+        let angle = 30.0 * .pi / 180.0
+        let textWidth = Double(text.utf16.count) * fontSize * 0.9
+        let stepX = textWidth + 90, stepY = fontSize * 7
+        var row = 0
+        var y = stepY / 2
+        while y < h + stepY {
+            var x = -stepX / 2 + Double(row % 2) * (stepX / 2)
+            while x < w + stepX {
+                guard let obj = FPDFPageObj_CreateTextObj(doc, font, Float(fontSize)) else { break }
+                let ok = withPDFiumWideString(text) { FPDFText_SetText(obj, $0) }
+                if ok != 0 {
+                    // rotate around pivot and translate into place
+                    let c = cos(angle), s = sin(angle)
+                    FPDFPageObj_Transform(obj, c, -s, s, c, x, y)
+                    FPDFPageObj_SetFillColor(obj, 115, 115, 115, 36)
+                    FPDFPage_InsertObject(page, obj)
+                } else {
+                    FPDFPageObj_Destroy(obj)
+                }
+                x += stepX
+            }
+            y += stepY
+            row += 1
         }
     }
 

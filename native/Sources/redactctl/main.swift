@@ -600,6 +600,8 @@ func cmdBatch(_ args: [String]) throws {
     var outDir = ""
     var mode = "smart"
     var retryFailed = false
+    var watermark = ""
+    var bidKeep = ""
     var files: [String] = []
     var i = 0
     while i < args.count {
@@ -607,6 +609,8 @@ func cmdBatch(_ args: [String]) throws {
         else if args[i] == "--out-dir", i + 1 < args.count { outDir = args[i+1]; i += 2 }
         else if args[i] == "--mode", i + 1 < args.count { mode = args[i+1]; i += 2 }
         else if args[i] == "--retry-failed" { retryFailed = true; i += 1 }
+        else if args[i] == "--watermark", i + 1 < args.count { watermark = args[i+1]; i += 2 }
+        else if args[i] == "--bid-keep", i + 1 < args.count { bidKeep = args[i+1]; i += 2 }
         else if args[i].hasPrefix("--") { i += 1 }
         else { files.append(args[i]); i += 1 }
     }
@@ -628,7 +632,9 @@ func cmdBatch(_ args: [String]) throws {
     try? FileManager.default.createDirectory(atPath: outDirectory, withIntermediateDirectories: true)
     let runner = BatchRunner(store: store)
     let engines = NativeEngines()
-    let cfg = RedactionConfig(replacementMode: ReplacementMode(rawValue: mode) ?? .smart)
+    var cfg = RedactionConfig(replacementMode: ReplacementMode(rawValue: mode) ?? .smart)
+    if !watermark.isEmpty { cfg.watermarkText = watermark }
+    if !bidKeep.isEmpty { cfg.bidMode = true; cfg.bidKeepNames = bidKeep.split(separator: ",").map(String.init) }
     let sem = DispatchSemaphore(value: 0)
     var resultJob = job
     Task.detached {

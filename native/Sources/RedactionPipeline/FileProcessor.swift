@@ -274,10 +274,13 @@ public enum FileProcessor {
                               selectedEntityIDs: Set<String>? = nil) throws -> RedactionOutcome {
         let url = URL(fileURLWithPath: path)
         let data = try Data(contentsOf: url)
-        let entities = inspection.entities.map { e -> Entity in
+        var entities = inspection.entities.map { e -> Entity in
             var c = e
             if let sel = selectedEntityIDs { c.selected = sel.contains(e.id) }
             return c
+        }
+        if config.bidMode && !config.bidKeepNames.isEmpty {
+            BidMode.exemptEntities(&entities, keepNames: config.bidKeepNames)
         }
         let selectedRegions = inspection.regions.filter { r in
             entities.contains { $0.selected && $0.type == r.entityType && $0.text == r.text && $0.page == r.page }
@@ -302,7 +305,7 @@ public enum FileProcessor {
             for e in entities where e.selected && seen.insert(e.text).inserted {
                 targets.append(PDFRedactionTarget(text: e.text, replacement: ctx.getReplacement(e)))
             }
-            let rep = try PDFContentRedactor.redact(data: data, targets: targets)
+            let rep = try PDFContentRedactor.redact(data: data, targets: targets, watermarkText: config.watermarkText)
             let text = (try? pdfiumExtractPages(data: rep.output).joined(separator: "\n\n")) ?? ""
             return RedactionOutcome(outputData: rep.output,
                                     outputName: "redacted_" + url.lastPathComponent,
@@ -321,6 +324,9 @@ public enum FileProcessor {
                                       boxes: boxes,
                                       options: ImageRedactionOptions(method: ImageRedactionMethod(rawValue: config.imageRedactionMethod ?? "mosaic") ?? .mosaic,
                                                                      strength: config.imageRedactionStrength))
+            if let wm = config.watermarkText, !wm.trimmingCharacters(in: .whitespaces).isEmpty {
+                Watermark.apply(to: &decoded.pixels, width: decoded.width, height: decoded.height, text: wm)
+            }
             guard let out = ImageRedaction.encodeRGBA(decoded.pixels, width: decoded.width, height: decoded.height, type: .png) else {
                 throw NSError(domain: "FileProcessor", code: 4, userInfo: [NSLocalizedDescriptionKey: "image encode failed"])
             }
@@ -337,9 +343,20 @@ public enum FileProcessor {
                                                      Double(r.width) / W, Double(r.height) / H))
             }
             let pageBoxes = byPage.map { PDFRasterRedactor.PageBoxes(page: $0.key, boxes: $0.value) }
+            var deletePages: Set<Int> = []
+            if config.bidMode {
+                let pdfDoc = PDFDocument(data: data)
+                var texts: [Int: String] = [:]
+                if let pdfDoc {
+                    for i in 0..<pdfDoc.pageCount { texts[i + 1] = pdfDoc.page(at: i)?.string ?? "" }
+                }
+                deletePages = Set(BidMode.deletedPages(pageTexts: texts, pageCount: inspection.pageCount))
+            }
             let res = try PDFRasterRedactor.redact(data: data, boxesByPage: pageBoxes,
                                                    options: ImageRedactionOptions(method: ImageRedactionMethod(rawValue: config.imageRedactionMethod ?? "mosaic") ?? .mosaic,
-                                                                                  strength: config.imageRedactionStrength))
+                                                                                  strength: config.imageRedactionStrength),
+                                                   watermarkText: config.watermarkText,
+                                                   deletePages: deletePages)
             let ctx = RedactionContext(mode: config.replacementMode)
             var map: [String: String] = [:]
             for e in entities where e.selected { map[e.text] = ctx.getReplacement(e) }

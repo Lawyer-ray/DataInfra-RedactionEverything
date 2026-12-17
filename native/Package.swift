@@ -39,7 +39,8 @@ let package = Package(
         ),
         .target(
             name: "RedactionCore",
-            resources: [.copy("Resources/type_registry.json")]
+            resources: [.copy("Resources/type_registry.json")],
+            linkerSettings: [.linkedLibrary("sqlite3")]
         ),
         .target(name: "RedactionDocIO", dependencies: ["RedactionCore"]),
         .target(

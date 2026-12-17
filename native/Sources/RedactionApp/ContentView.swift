@@ -31,6 +31,8 @@ struct ContentView: View {
     @ViewBuilder
     private var mainContent: some View {
         switch model.page {
+        case .start:
+            StartPageView()
         case .single:
             switch model.stage {
             case .upload: UploadStageView()
@@ -40,10 +42,16 @@ struct ContentView: View {
             }
         case .batch:
             BatchPageView()
+        case .structured:
+            StructuredPageView()
+        case .jobs:
+            JobsPageView()
         case .history:
             HistoryPageView()
         case .settings:
             SettingsPageView()
+        case .settingsPreset:
+            PresetPageView()
         }
     }
 }
@@ -55,10 +63,13 @@ struct SidebarView: View {
 
     private var activeKey: String {
         switch model.page {
+        case .start: return "start"
         case .single: return "single"
         case .batch: return "batch"
+        case .structured: return "structured"
+        case .jobs: return "jobs"
         case .history: return "history"
-        case .settings: return "structured"
+        case .settings, .settingsPreset: return "settings"
         }
     }
 
@@ -93,9 +104,10 @@ struct SidebarView: View {
                                 switch item.key {
                                 case "single": model.page = .single
                                 case "batch": model.page = .batch
+                                case "structured": model.page = .structured
                                 case "history": model.page = .history
-                                case "start": model.page = .single; model.resetToUpload()
-                                case "jobs": model.page = .history
+                                case "start": model.page = .start
+                                case "jobs": model.page = .jobs
                                 default: break
                                 }
                             }
@@ -120,8 +132,8 @@ struct SidebarView: View {
                         }
                     }
                     sideGroup("配置") {
-                        DSNavItem(icon: "slider.horizontal.3", label: "识别项设置") {}
-                        DSNavItem(icon: "list.bullet.rectangle", label: "配置清单设置") {}
+                        DSNavItem(icon: "slider.horizontal.3", label: "识别项设置", active: activeKey == "settings") { model.page = .settings }
+                        DSNavItem(icon: "list.bullet.rectangle", label: "配置清单设置", active: activeKey == "preset") { model.page = .settingsPreset }
                     }
                 }
                 .padding(.horizontal, 8)
@@ -174,10 +186,14 @@ struct AppHeaderView: View {
 
     private var pageTitle: String {
         switch model.page {
+        case .start: return "开始"
         case .single: return "处理单个文件"
         case .batch: return "批量处理"
+        case .structured: return "库表处理"
+        case .jobs: return "任务中心"
         case .history: return "处理结果"
         case .settings: return "识别项设置"
+        case .settingsPreset: return "配置清单设置"
         }
     }
 
@@ -195,18 +211,28 @@ struct AppHeaderView: View {
                 Text(pageTitle).font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.foreground)
             }
             Spacer()
-            DSSearchField(text: $search)
+            DSSearchField(text: $model.headerSearchQuery)
+                .onSubmit {
+                    // jump to single-file entity search via query
+                    model.page = .single
+                    model.query = model.headerSearchQuery
+                }
             // health dot
             Circle().fill(DS.sigOk).frame(width: 6, height: 6)
-            headerGhost("moon")
-            headerGhost("globe", text: "切换英文")
+            Button { model.page = .settings } label: { headerGhost("moon") }
+                .buttonStyle(.plain)
+            Button { model.page = .settings } label: { headerGhost("globe", text: "切换英文") }
+                .buttonStyle(.plain)
             Rectangle().fill(DS.border).frame(width: 1, height: 14)
-            headerGhost("key", text: "修改密码")
-            headerGhost("rectangle.portrait.and.arrow.right", text: "退出登录")
+            Button { model.showPasswordSheet = true } label: { headerGhost("key", text: "修改密码") }
+                .buttonStyle(.plain)
+            Button { model.page = .start } label: { headerGhost("rectangle.portrait.and.arrow.right", text: "退出登录") }
+                .buttonStyle(.plain)
         }
         .padding(.horizontal, 14)
         .frame(height: 48)
         .background(DS.background.opacity(0.9))
+        .sheet(isPresented: $model.showPasswordSheet) { PasswordSheet() }
     }
 
     private func headerGhost(_ icon: String, text: String? = nil) -> some View {
@@ -279,6 +305,7 @@ struct UploadStageView: View {
             .padding(.bottom, 24)
         }
         .background(DS.background)
+        .sheet(isPresented: $model.showPresetSheet) { PresetSheet() }
     }
 
     // Mirrors the right rail "识别类型" config: segmented text/visual + toggles + preset + checklist grid
@@ -344,7 +371,7 @@ struct UploadStageView: View {
                 .background(DS.surfaceControl)
                 .clipShape(RoundedRectangle(cornerRadius: DS.radiusMd))
                 .overlay(RoundedRectangle(cornerRadius: DS.radiusMd).strokeBorder(DS.input, lineWidth: 1))
-                DSButton(title: "另存为", variant: .outline) {}
+                DSButton(title: "另存为", variant: .outline) { model.presetSheetName = ""; model.presetSheetKind = "text"; model.showPresetSheet = true }
                 Text("\(model.selectedTypeIDs.count) / \(HybridNERService.defaultEnabledTypesCount()) 已选")
                     .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
             }
@@ -430,10 +457,10 @@ struct PreviewStageView: View {
             Text("查看高亮、选取文本并修正标注后复核")
                 .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground).lineLimit(1)
             Spacer()
-            DSButton(title: "撤销", systemImage: "arrow.uturn.backward", variant: .ghost, height: 26) {}
-                .disabled(true)
-            DSButton(title: "重做", systemImage: "arrow.uturn.forward", variant: .ghost, height: 26) {}
-                .disabled(true)
+            DSButton(title: "撤销", systemImage: "arrow.uturn.backward", variant: .ghost, height: 26) { model.undoEntities() }
+                .disabled(!model.canUndo)
+            DSButton(title: "重做", systemImage: "arrow.uturn.forward", variant: .ghost, height: 26) { model.redoEntities() }
+                .disabled(!model.canRedo)
             DSButton(title: "重新上传", systemImage: "arrow.clockwise", variant: .ghost, height: 26) {
                 model.resetToUpload()
             }
@@ -1110,95 +1137,125 @@ struct BatchPageView: View {
 }
 
 // MARK: - History page (M6a)
-
 struct HistoryPageView: View {
     @EnvironmentObject var model: AppModel
+    @State private var filter: String = "all"
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("处理结果").font(.system(size: 21, weight: .semibold)).foregroundStyle(DS.foreground)
-                    Text("最近处理的文件与导出产物").font(.system(size: DS.text13)).foregroundStyle(DS.mutedForeground)
+                    Text("按批量分组、筛选、下载、对比与继续审阅。").font(.system(size: DS.text13)).foregroundStyle(DS.mutedForeground)
                 }
-                let doneItems: [(job: BatchJob, item: BatchItem)] = model.jobs.flatMap { j in j.items.filter { $0.stage == .done }.map { (j, $0) } }
-                if doneItems.isEmpty && model.recentFiles.isEmpty {
-                    Text("还没有处理记录").font(.system(size: DS.textSmall)).foregroundStyle(DS.mutedForeground)
-                        .frame(maxWidth: .infinity, minHeight: 200)
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(doneItems.enumerated()), id: \.offset) { _, pair in
-                            HStack(spacing: 8) {
-                                Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(DS.mutedForeground)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(pair.item.name).font(.system(size: DS.textSmall, weight: .medium)).foregroundStyle(DS.foreground)
-                                    Text("\(pair.job.name) · 实体 \(pair.item.entityCount) · 脱敏 \(pair.item.redactedCount)")
-                                        .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
-                                }
-                                Spacer()
-                                Text(pair.item.outputPath ?? "").font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground).lineLimit(1).frame(maxWidth: 320, alignment: .trailing)
-                                DSButton(title: "打开所在文件夹", variant: .ghost, height: 26) {
-                                    if let p = pair.item.outputPath { NSWorkspace.shared.selectFile(p, inFileViewerRootedAtPath: "") }
-                                }
-                            }
-                            .padding(.horizontal, 12).frame(height: 46)
-                            Divider().overlay(DS.borderLight)
-                        }
+                HStack(spacing: 6) {
+                    pill("全部", count: totalRows, active: filter == "all") { filter = "all" }
+                    pill("已脱敏", count: doneRows.count, active: filter == "done") { filter = "done" }
+                    pill("待处理", count: pendingRows.count, active: filter == "pending") { filter = "pending" }
+                    Spacer()
+                    DSButton(title: "刷新", systemImage: "arrow.clockwise", variant: .outline, height: 28) {
+                        model.jobs = BatchStore.shared.all()
                     }
-                    .background(DS.card)
-                    .clipShape(RoundedRectangle(cornerRadius: DS.radiusXl))
-                    .overlay(RoundedRectangle(cornerRadius: DS.radiusXl).strokeBorder(DS.border, lineWidth: 1))
                 }
+                historyTable
             }
             .padding(.horizontal, 20).padding(.vertical, 14)
         }
         .background(DS.background)
+        .onAppear { model.jobs = BatchStore.shared.all() }
     }
-}
 
-// MARK: - Settings page (M6a)
+    private var allRows: [(job: BatchJob, item: BatchItem)] {
+        model.jobs.flatMap { j in j.items.map { (j, $0) } }
+            .sorted { ($0.1.finishedAt ?? $0.1.startedAt ?? 0) > ($1.1.finishedAt ?? $1.1.startedAt ?? 0) }
+    }
+    private var doneRows: [(job: BatchJob, item: BatchItem)] { allRows.filter { $0.1.stage == .done } }
+    private var pendingRows: [(job: BatchJob, item: BatchItem)] { allRows.filter { $0.1.stage != .done } }
+    private var totalRows: Int { allRows.count }
 
-struct SettingsPageView: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("识别项设置").font(.system(size: 21, weight: .semibold)).foregroundStyle(DS.foreground)
-                    Text("勾选需要识别的实体类型（11 项文本语义默认清单）").font(.system(size: DS.text13)).foregroundStyle(DS.mutedForeground)
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("文本语义识别项").font(.system(size: DS.text13, weight: .semibold)).foregroundStyle(DS.foreground)
-                    let cols = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
-                    LazyVGrid(columns: cols, alignment: .leading, spacing: 8) {
-                        ForEach(HybridNERService.defaultEntityTypes(), id: \.id) { et in
-                            HStack(spacing: 6) {
-                                DSCheckbox(isOn: model.selectedTypeIDs.contains(et.id)) { model.toggleType(et.id) }
-                                Text(et.name).font(.system(size: DS.text2xs)).foregroundStyle(DS.foreground)
-                                Spacer(minLength: 0)
-                            }
-                            .frame(height: 24)
-                        }
-                    }
-                    Divider().overlay(DS.borderLight)
-                    HStack {
-                        Text("模型").font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.mutedForeground)
-                        Spacer()
-                        Text(model.nerModelPath.isEmpty ? "未找到 HaS 模型" : URL(fileURLWithPath: model.nerModelPath).lastPathComponent)
-                            .font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground)
-                    }
-                    HStack {
-                        Text("视觉模型目录").font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.mutedForeground)
-                        Spacer()
-                        Text(NativeEngines().visionCompiledDir).font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
-                    }
-                }
-                .padding(14)
-                .background(DS.card)
-                .clipShape(RoundedRectangle(cornerRadius: DS.radiusXl))
-                .overlay(RoundedRectangle(cornerRadius: DS.radiusXl).strokeBorder(DS.border, lineWidth: 1))
-            }
-            .padding(.horizontal, 20).padding(.vertical, 14)
+    private var filteredRows: [(job: BatchJob, item: BatchItem)] {
+        switch filter {
+        case "done": return doneRows
+        case "pending": return pendingRows
+        default: return allRows
         }
-        .background(DS.background)
+    }
+
+    private func pill(_ label: String, count: Int, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(label).font(.system(size: DS.text2xs, weight: active ? .semibold : .medium))
+                Text("\(count)").font(.system(size: 10)).opacity(0.7)
+            }
+            .foregroundStyle(active ? DS.card : DS.mutedForeground)
+            .padding(.horizontal, 10).frame(height: 26)
+            .background(active ? DS.foreground : DS.card)
+            .clipShape(Capsule())
+            .overlay(Capsule().strokeBorder(active ? DS.foreground : DS.border, lineWidth: 1))
+        }.buttonStyle(.plain)
+    }
+
+    private var historyTable: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                th("文件", width: nil)
+                th("来源批次", width: 150)
+                th("命中数", width: 70)
+                th("状态", width: 90)
+                th("操作", width: 220)
+            }
+            .padding(.horizontal, 14).frame(height: 32)
+            .background(DS.surfaceControlMuted)
+            Divider().overlay(DS.border)
+            if filteredRows.isEmpty {
+                Text("还没有处理记录").font(.system(size: DS.textSmall)).foregroundStyle(DS.mutedForeground)
+                    .frame(maxWidth: .infinity, minHeight: 160)
+            } else {
+                ForEach(Array(filteredRows.enumerated()), id: \.offset) { _, pair in
+                    row(pair.job, pair.item)
+                    Divider().overlay(DS.borderLight)
+                }
+            }
+        }
+        .background(DS.card)
+        .clipShape(RoundedRectangle(cornerRadius: DS.radiusXl))
+        .overlay(RoundedRectangle(cornerRadius: DS.radiusXl).strokeBorder(DS.border, lineWidth: 1))
+    }
+
+    private func th(_ t: String, width: CGFloat?) -> some View {
+        Text(t).font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
+            .frame(width: width, alignment: .leading)
+            .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
+    }
+
+    private func row(_ job: BatchJob, _ item: BatchItem) -> some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.name).font(.system(size: DS.textSmall, weight: .medium)).foregroundStyle(DS.foreground).lineLimit(1)
+                Text(item.stage == .done ? "实体 \(item.entityCount) · 脱敏 \(item.redactedCount)" : (item.error ?? "等待处理"))
+                    .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(job.name).font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground).lineLimit(1)
+                .frame(width: 150, alignment: .leading)
+            Text("\(item.entityCount)").font(.system(size: DS.text2xs, design: .monospaced)).foregroundStyle(DS.mutedForeground)
+                .frame(width: 70, alignment: .leading)
+            DSPillLabel(item.stage == .done ? "已脱敏" : item.stage == .failed ? "失败" : "待处理",
+                        tone: item.stage == .done ? .green : item.stage == .failed ? .red : .yellow)
+                .frame(width: 90, alignment: .leading)
+            HStack(spacing: 4) {
+                if let p = item.outputPath {
+                    DSButton(title: "打开文件", variant: .ghost, height: 26) { model.openOutputFolder(p) }
+                }
+                if item.stage == .done {
+                    DSButton(title: "重新处理", variant: .outline, height: 26) {
+                        model.page = .single
+                        model.open(url: URL(fileURLWithPath: item.path))
+                    }
+                }
+            }
+            .frame(width: 220, alignment: .leading)
+        }
+        .padding(.horizontal, 14).frame(height: 48)
     }
 }

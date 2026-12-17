@@ -79,13 +79,22 @@
 
 **已实现（本 MVP）**：单文件全流程（TXT/DOCX/PDF/图片/扫描 PDF）、实体复核、模式切换、导出（全格式）、批量任务（持久化/续跑/重试/取消）、历史/设置页、OCR+HaS+视觉管线（印章/签名/人脸/条码/方向/红章）、进程内 NER、规则层。
 
-**接口预留 / 未实现（M6c 企业能力，按用户授权默认决策 §5.7 不阻塞核心链路）**：
-- 结构化库脱敏（MySQL/Postgres/SQLite 连接、字段策略、交付）— `JobStore`/配置接口预留，UI 侧栏"库表处理"入口未接线。
-- 投标模式完整流程（封面/末页删除）与成品水印（图像/PDF 平铺叠加）—— 仅 UI/配置字段（`bidMode`/`watermarkText`）预留，导出未消费；需按 `watermark.py` 语义实现。
-- 预设管理 / 实体类型管理完整 UI（设置页展示 11 项默认清单勾选）。
-- 多租户/LDAP/许可证/API Key/SFTP/留存/审计导出（单机本地用户产品，按 D-006 裁剪）。
-- 自定义视觉 checklist（YOLOWorld 固定 40 prompt 烘焙，D-003 / spike2 限制）；card/文档分割 + 卡分类流程未接（VisualPipeline 仅 seal/signature 常走专有检测器）。
-- 结构化/投标/水印写入 ISSUES #17。
+**已实现（2026-12-17 补全）**：
+- **开始页**（`StartPageView`）：统计条 + 处理单个文件/批量两卡 + 本地服务 + 当前配置清单 + 队列与存储 + 最近记录。
+- **任务中心**（`JobsPageView`）：5 个统计卡 + 任务记录表（总数/已完成/异常/进度/状态/更新时间/查看/删除/清理全部）。
+- **库表处理**（`StructuredPageView` + `StructuredEngine`）：文件表导入（CSV/JSONL/SQLite）、数据集列表、列画像（名称/值正则分类、风险等级、推荐策略）、字段策略（8 种动作 keep/mask/hash/tokenize/generalize/bucket/suppress/custom + 开关）、原始→脱敏预览、CSV 导出、策略持久化。
+- **识别项设置**（`SettingsPageView`）：文本识别项 106 类表格（搜索/来源/说明/指代消解开关/编辑/删除/新增/重置/导出/导入）、图像识别项选项卡、投标模式选项卡（配置律所保留名单）。
+- **配置清单设置**（`PresetPageView`）：文本/图像两列预设（默认 + 金融/法律/医疗/政务行业），设为默认、新建（勾选识别项）、删除；预设持久化到 `Application Support/RedactionEverything/presets.json`。
+- **成品水印**：`Watermark`（30° 平铺灰色文字）用于图片/扫描件像素叠加 + PDF 文本层（PDFium 文字对象 `FPDFText_LoadFont` + `SetFillColor` 透明度）；CLI `batch --watermark`。
+- **投标模式**：`BidMode`（封面页删除 + 末页监督评价卡识别删除 + 律所名称豁免实体/区域）；CLI `batch --bid-keep`；扫描 PDF 删除页验证（10 页 → 9 页）。
+- **交互补齐**：预览撤销/重做（实体快照栈）、另存为预设、头部搜索（跳转单文件并按 query 过滤）、修改密码弹窗、退出回到开始页、历史页筛选（全部/已脱敏/待处理）+ 打开文件 + 重新处理、任务中心刷新/清理、设置页三个选项卡。
+- 单元测试扩到 **15 个**（新增 structured CSV/SQLite、bid、watermark、preset store）。
+
+**仍为接口预留/裁剪（M6c 企业能力，D-006）**：
+- MySQL/PostgreSQL 远端连接（SQLite 本地库已支持）。
+- 多租户/LDAP/许可证/API Key/SFTP/留存/审计导出（单机本地用户产品）。
+- 自定义视觉 checklist（YOLOWorld 固定 40 prompt 烘焙）；card/文档分割 + 卡分类流程未接（VisualPipeline 仅 seal/signature 走专有检测器）。
+- XLSX（xlsx）结构化读取（CSV/JSONL/SQLite 已支持）。
 
 ## 4. 已知风险与遗留（详见 ISSUES.md）
 

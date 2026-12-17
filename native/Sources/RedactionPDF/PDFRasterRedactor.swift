@@ -27,7 +27,9 @@ public enum PDFRasterRedactor {
     public static func redact(data: Data,
                              boxesByPage: [PageBoxes],
                              options: ImageRedactionOptions = ImageRedactionOptions(),
-                             renderScale: Double = 2.0) throws -> Result {
+                             renderScale: Double = 2.0,
+                             watermarkText: String? = nil,
+                             deletePages: Set<Int> = []) throws -> Result {
         let byPage: [Int: [(x: Double, y: Double, width: Double, height: Double)]] = Dictionary(
             boxesByPage.map { ($0.page, $0.boxes) }, uniquingKeysWith: { a, b in a + b })
         let pageCount = try pdfiumPageCount(data: data)
@@ -36,6 +38,7 @@ public enum PDFRasterRedactor {
             var pageImages: [(w: Int, h: Int, wpt: Double, hpt: Double, pixels: [UInt8])] = []
             try withPDFiumDocument(data: data) { srcDoc in
                 for i in 0..<pageCount {
+                    if deletePages.contains(i + 1) { continue }  // bid mode: drop cover / supervision card
                     guard let page = FPDF_LoadPage(srcDoc, Int32(i)) else {
                         throw PDFiumError.pdfium("FPDF_LoadPage failed page \(i)")
                     }
@@ -49,6 +52,9 @@ public enum PDFRasterRedactor {
                     if let boxes = byPage[i + 1], !boxes.isEmpty {
                         ImageRedaction.applyBoxes(pixels: &pixels, width: w, height: h,
                                                   boxes: boxes, options: options)
+                    }
+                    if let wm = watermarkText, !wm.trimmingCharacters(in: .whitespaces).isEmpty {
+                        Watermark.apply(to: &pixels, width: w, height: h, text: wm)
                     }
                     pageImages.append((w, h, wpt, hpt, pixels))
                 }

@@ -29,14 +29,40 @@ struct RedactionOutcome {
 
 @MainActor
 final class AppModel: ObservableObject {
-    enum Page: String { case single, batch, history, settings }
+    enum Page: String { case start, single, batch, structured, jobs, history, settings, settingsPreset }
     enum Stage: Equatable { case upload, loading, preview, result }
+    enum StructuredTab: String, CaseIterable { case overview = "概览", files = "文件表", datasets = "数据集策略", delivery = "交付导出" }
+    enum SettingsTab: String, CaseIterable { case text = "文本识别项设置", visual = "图像识别项设置", bid = "投标模式" }
 
-    @Published var page: Page = .single
+    @Published var page: Page = .start
     @Published var jobs: [BatchJob] = []
     @Published var activeJobID: UUID? = nil
     @Published var batchRunning: Bool = false
     @Published var settingsPreset: String = "默认清单"
+    @Published var settingsTab: SettingsTab = .text
+    @Published var structuredTab: StructuredTab = .overview
+    @Published var entityTypes: [EntityTypeEntry] = []
+    @Published var presets: [RedactionPreset] = []
+    @Published var activeTextPresetID: String = "default_text"
+    @Published var activeVisionPresetID: String = "default_vision"
+    @Published var bidConfig: BidConfig = BidConfig()
+    @Published var bidKeepNamesText: String = ""
+    @Published var structuredDatasets: [StructuredDataset] = []
+    @Published var structuredSelectedDatasetID: String = ""
+    @Published var structuredProfiles: [String: [StructuredColumnProfile]] = [:]
+    @Published var structuredPolicies: [String: [StructuredColumnPolicy]] = [:]
+    @Published var structuredPreviewRows: [(original: [String: Any], redacted: [String: Any])] = []
+    @Published var structuredPreviewColumns: [String] = []
+    @Published var structuredMessage: String = ""
+    @Published var structuredExportFormat: String = "csv"
+    @Published var selectedEntitiesUndoStack: [[Entity]] = []
+    @Published var selectedEntitiesRedoStack: [[Entity]] = []
+    @Published var passwordStatus: String = ""
+    @Published var headerSearchQuery: String = ""
+    @Published var showPasswordSheet: Bool = false
+    @Published var showPresetSheet: Bool = false
+    @Published var presetSheetName: String = ""
+    @Published var presetSheetKind: String = "text"
 
     @Published var stage: Stage = .upload
     @Published var fileURL: URL?
@@ -78,6 +104,147 @@ final class AppModel: ObservableObject {
         selectedTypeIDs = Set(HybridNERService.defaultEntityTypes().map { $0.id })
         resolveModelPaths()
         jobs = BatchStore.shared.all()
+        loadConfigState()
+        // Dev/automation: REDACTION_START_PAGE=batch|structured|jobs|history|settings|preset|start
+        if let p = ProcessInfo.processInfo.environment["REDACTION_START_PAGE"] {
+            switch p {
+            case "batch": page = .batch
+            case "structured": page = .structured
+            case "jobs": page = .jobs
+            case "history": page = .history
+            case "settings": page = .settings
+            case "preset", "settingsPreset": page = .settingsPreset
+            case "single": page = .single
+            default: page = .start
+            }
+        }
+        if let tab = ProcessInfo.processInfo.environment["REDACTION_STRUCTURED_TAB"] {
+            switch tab {
+            case "files": structuredTab = .files
+            case "datasets": structuredTab = .datasets
+            case "delivery": structuredTab = .delivery
+            default: structuredTab = .overview
+            }
+        }
+        if let tab = ProcessInfo.processInfo.environment["REDACTION_SETTINGS_TAB"] {
+            switch tab {
+            case "visual": settingsTab = .visual
+            case "bid": settingsTab = .bid
+            default: settingsTab = .text
+            }
+        }
+        if ProcessInfo.processInfo.environment["REDACTION_DEMO_STRUCTURED"] == "1" {
+            seedStructuredDemo()
+        }
+    }
+
+    /// Seeds a small synthetic CSV dataset for UI verification (dev-only automation).
+    func seedStructuredDemo() {
+        if !structuredDatasets.isEmpty { return }
+        let dir = FileManager.default.temporaryDirectory
+        let csv = "name,phone,email,id_card,amount,city\n张建国,13811112222,wanglina@shulian.com,31010119880312456X,12000,北京\n王丽娜,13922223333,lina.wang@example.com,110105196512087892,3500,上海\n"
+        let path = dir.appendingPathComponent("structured_demo.csv")
+        try? csv.data(using: .utf8)?.write(to: path)
+        if let ds = try? StructuredEngine.readFile(path: path.path) {
+            structuredDatasets = ds
+            structuredSelectedDatasetID = ds.first?.id ?? ""
+            if let first = ds.first { selectStructuredDataset(first.id) }
+        }
+    }
+
+    // MARK: - Config state (entity types / presets / bid)
+
+    func loadConfigState() {
+        entityTypes = ConfigStore.shared.entityTypes()
+        presets = ConfigStore.shared.presets()
+        bidConfig = ConfigStore.shared.bidConfig()
+        bidKeepNamesText = bidConfig.lawFirmNames.joined(separator: "\n")
+        structuredDatasets = loadStructuredRegistry()
+        if structuredSelectedDatasetID.isEmpty, let first = structuredDatasets.first {
+            structuredSelectedDatasetID = first.id
+        }
+        applyActivePresets()
+    }
+
+    private func applyActivePresets() {
+        if let p = presets.first(where: { $0.id == activeTextPresetID }) {
+            selectedTypeIDs = Set(p.entityTypeIDs)
+            replacementMode = ReplacementMode(rawValue: p.replacementMode) ?? .structured
+        }
+    }
+
+    func selectTextPreset(_ id: String) {
+        activeTextPresetID = id
+        applyActivePresets()
+    }
+    func selectVisionPreset(_ id: String) {
+        activeVisionPresetID = id
+    }
+
+    func saveEntityTypes() {
+        ConfigStore.shared.saveEntityTypes(entityTypes)
+    }
+    func savePresets() {
+        ConfigStore.shared.savePresets(presets)
+    }
+    func saveBidConfig() {
+        let names = bidKeepNamesText.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        bidConfig = BidConfig(lawFirmNames: names)
+        ConfigStore.shared.saveBidConfig(bidConfig)
+    }
+
+    func createPreset(name: String, kind: String, entityIDs: [String], visualIDs: [String]) {
+        let p = RedactionPreset(id: "custom_" + UUID().uuidString.prefix(8).lowercased(), name: name, kind: kind,
+                                entityTypeIDs: entityIDs, visualTypeIDs: visualIDs, replacementMode: replacementMode.rawValue, builtIn: false)
+        presets.append(p)
+        savePresets()
+        if kind == "text" { activeTextPresetID = p.id; applyActivePresets() } else { activeVisionPresetID = p.id }
+    }
+
+    func deletePreset(_ id: String) {
+        guard let idx = presets.firstIndex(where: { $0.id == id }), !presets[idx].builtIn else { return }
+        presets.remove(at: idx)
+        savePresets()
+    }
+
+    func resetAllPresets() {
+        ConfigStore.shared.resetPresets()
+        presets = ConfigStore.shared.presets()
+        ConfigStore.shared.resetEntityTypes()
+        entityTypes = ConfigStore.shared.entityTypes()
+    }
+
+    // MARK: - Undo / redo for entity selection edits
+
+    func pushUndoSnapshot() {
+        selectedEntitiesUndoStack.append(entities)
+        if selectedEntitiesUndoStack.count > 50 { selectedEntitiesUndoStack.removeFirst() }
+        selectedEntitiesRedoStack.removeAll()
+    }
+    var canUndo: Bool { !selectedEntitiesUndoStack.isEmpty }
+    var canRedo: Bool { !selectedEntitiesRedoStack.isEmpty }
+    func undoEntities() {
+        guard let prev = selectedEntitiesUndoStack.popLast() else { return }
+        selectedEntitiesRedoStack.append(entities)
+        entities = prev
+    }
+    func redoEntities() {
+        guard let next = selectedEntitiesRedoStack.popLast() else { return }
+        selectedEntitiesUndoStack.append(entities)
+        entities = next
+    }
+
+    // MARK: - Workspace password (local single-user; no server auth)
+
+    func changePassword(newPassword: String, oldPassword: String) -> Bool {
+        guard oldPassword == UserDefaults.standard.string(forKey: "localPassword") || UserDefaults.standard.string(forKey: "localPassword") == nil else {
+            passwordStatus = "原密码不正确"
+            return false
+        }
+        guard newPassword.count >= 6 else { passwordStatus = "密码至少 6 位"; return false }
+        UserDefaults.standard.set(newPassword, forKey: "localPassword")
+        passwordStatus = "密码已更新"
+        return true
     }
 
     // MARK: - Batch (M6b)
@@ -151,6 +318,166 @@ final class AppModel: ObservableObject {
     func deleteJob(_ id: UUID) {
         BatchStore.shared.delete(id)
         jobs = BatchStore.shared.all()
+    }
+
+    // MARK: - Structured (库表处理) actions
+
+    func loadStructuredRegistry() -> [StructuredDataset] {
+        struct Entry: Codable {
+            var id: String; var name: String; var path: String; var sourceKind: String
+            var tableName: String?; var rowCount: Int; var columnCount: Int; var columns: [String]
+            var createdAt: Double
+        }
+        let url = structuredRegistryURL()
+        guard let data = try? Data(contentsOf: url),
+              let entries = try? JSONDecoder().decode([Entry].self, from: data) else { return [] }
+        return entries.map { StructuredDataset(id: $0.id, name: $0.name, path: $0.path, sourceKind: $0.sourceKind,
+                                               tableName: $0.tableName, rowCount: $0.rowCount, columnCount: $0.columnCount,
+                                               columns: $0.columns, createdAt: $0.createdAt) }
+    }
+
+    private func saveStructuredRegistry() {
+        let url = structuredRegistryURL()
+        let data = try? JSONEncoder().encode(structuredDatasets)
+        try? data?.write(to: url, options: .atomic)
+    }
+    private func structuredRegistryURL() -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let dir = base.appendingPathComponent("RedactionEverything", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("structured_datasets.json")
+    }
+    private func structuredPolicyURL(_ datasetID: String) -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        return base.appendingPathComponent("RedactionEverything/structured_policies/", isDirectory: true)
+            .appendingPathComponent("\(datasetID).json")
+    }
+
+    func pickStructuredFiles() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.commaSeparatedText, .json, .init(filenameExtension: "jsonl")!,
+                                      .init(filenameExtension: "sqlite")!, .init(filenameExtension: "db")!]
+        guard panel.runModal() == .OK else { return }
+        var added = 0
+        for url in panel.urls {
+            do {
+                let ds = try StructuredEngine.readFile(path: url.path)
+                for d in ds {
+                    if !structuredDatasets.contains(where: { $0.path == d.path && $0.tableName == d.tableName }) {
+                        structuredDatasets.append(d)
+                        added += 1
+                    }
+                }
+            } catch {
+                structuredMessage = "导入失败 \(url.lastPathComponent): \(error.localizedDescription)"
+            }
+        }
+        if added > 0 {
+            saveStructuredRegistry()
+            structuredMessage = "已导入 \(added) 个数据集"
+            if structuredSelectedDatasetID.isEmpty { structuredSelectedDatasetID = structuredDatasets.first?.id ?? "" }
+            if let first = structuredDatasets.last { selectStructuredDataset(first.id) }
+        }
+    }
+
+    func selectStructuredDataset(_ id: String) {
+        structuredSelectedDatasetID = id
+        guard let ds = structuredDatasets.first(where: { $0.id == id }) else { return }
+        if structuredProfiles[id] == nil {
+            do {
+                let table = try StructuredEngine.loadRows(ds, limit: 500)
+                let profiles = StructuredEngine.profile(ds, table: table)
+                structuredProfiles[id] = profiles
+                let saved = loadStructuredPolicy(id)
+                structuredPolicies[id] = saved ?? StructuredEngine.defaultPolicy(profiles)
+            } catch {
+                structuredMessage = "画像失败: \(error.localizedDescription)"
+            }
+        }
+        refreshStructuredPreview()
+    }
+
+    func loadStructuredPolicy(_ id: String) -> [StructuredColumnPolicy]? {
+        let url = structuredPolicyURL(id)
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode([StructuredColumnPolicy].self, from: data)
+    }
+
+    func saveStructuredPolicy() {
+        let id = structuredSelectedDatasetID
+        guard let policy = structuredPolicies[id] else { return }
+        let url = structuredPolicyURL(id)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(policy).write(to: url, options: .atomic)
+        structuredMessage = "策略已保存"
+    }
+
+    func updateStructuredPolicy(column: String, action: String? = nil, enabled: Bool? = nil) {
+        let id = structuredSelectedDatasetID
+        guard var list = structuredPolicies[id] else { return }
+        if let idx = list.firstIndex(where: { $0.column == column }) {
+            if let action { list[idx].action = action; list[idx].enabled = action != "keep" }
+            if let enabled { list[idx].enabled = enabled }
+        }
+        structuredPolicies[id] = list
+    }
+
+    func refreshStructuredPreview(limit: Int = 50) {
+        let id = structuredSelectedDatasetID
+        guard let ds = structuredDatasets.first(where: { $0.id == id }) else {
+            structuredPreviewRows = []; structuredPreviewColumns = []; return
+        }
+        do {
+            let table = try StructuredEngine.loadRows(ds, limit: limit)
+            let policy = structuredPolicies[id] ?? []
+            structuredPreviewColumns = table.columns
+            structuredPreviewRows = table.rows.map { row in
+                (original: row, redacted: StructuredEngine.redactRow(row, policy: policy, datasetID: id))
+            }
+        } catch {
+            structuredMessage = "预览失败: \(error.localizedDescription)"
+        }
+    }
+
+    func exportStructuredDataset() {
+        let id = structuredSelectedDatasetID
+        guard let ds = structuredDatasets.first(where: { $0.id == id }) else { return }
+        let policy = structuredPolicies[id] ?? []
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "redacted_\((ds.name as NSString).deletingPathExtension).csv"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try StructuredEngine.exportCSV(dataset: ds, policy: policy)
+            try data.write(to: url)
+            structuredMessage = "已导出 \(url.lastPathComponent)"
+        } catch {
+            structuredMessage = "导出失败: \(error.localizedDescription)"
+        }
+    }
+
+    func deleteStructuredDataset(_ id: String) {
+        structuredDatasets.removeAll { $0.id == id }
+        structuredProfiles[id] = nil
+        structuredPolicies[id] = nil
+        try? FileManager.default.removeItem(at: structuredPolicyURL(id))
+        saveStructuredRegistry()
+        if structuredSelectedDatasetID == id { structuredSelectedDatasetID = structuredDatasets.first?.id ?? "" }
+    }
+
+    // MARK: - Jobs / history helpers
+
+    func deleteJobResult(_ jobID: UUID) {
+        deleteJob(jobID)
+    }
+
+    func openOutputFolder(_ path: String) {
+        NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
+    }
+
+    func killAllJobs() {
+        jobs.removeAll()
+        BatchStore.shared.save()
     }
 
     // MARK: - Derived
@@ -450,10 +777,12 @@ final class AppModel: ObservableObject {
     // MARK: - Review actions
 
     func toggle(_ entity: Entity) {
+        pushUndoSnapshot()
         guard let idx = entities.firstIndex(where: { $0.id == entity.id }) else { return }
         entities[idx].selected.toggle()
     }
     func selectAll(_ value: Bool) {
+        pushUndoSnapshot()
         for i in entities.indices { entities[i].selected = value }
     }
     func toggleType(_ id: String) {
@@ -477,6 +806,7 @@ final class AppModel: ObservableObject {
                                       imageRedactionMethod: imageMethod.rawValue,
                                       watermarkText: watermarkText.isEmpty ? nil : watermarkText)
             cfg.bidMode = bidMode
+            cfg.bidKeepNames = bidKeepNamesText.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             let outcome = try FileProcessor.redact(path: url.path, inspection: insp, config: cfg, selectedEntityIDs: Set(entities.filter { $0.selected }.map { $0.id }))
             var out = RedactionOutcome()
             out.entityMap = outcome.entityMap
