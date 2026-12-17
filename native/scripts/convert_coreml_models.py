@@ -13,7 +13,7 @@ The weights themselves are NOT in git; fetch them first with
 `python backend/scripts/download_mac_vision_models.py` (plus yolov8s-worldv2.pt in
 backend/models/vision/). Then:
 
-    native/spikes/coreml/.venv-coreml/bin/python native/scripts/convert_coreml_models.py
+    python native/scripts/convert_coreml_models.py   # any venv with the packages above
     bash native/scripts/compile-models.sh
 """
 from __future__ import annotations

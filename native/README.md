@@ -16,7 +16,9 @@ bash native/scripts/fetch_llama.sh        # llama.cpp v1.2.0 静态库 (GGML_OPE
 #    权重不入库：先确保 backend/models/vision/ 下已有
 #    doc_orientation/inference.onnx、signature_yolo11n.pt、yolov8s-worldv2.pt
 #    （缺失先跑 python backend/scripts/download_mac_vision_models.py，yolov8s-worldv2.pt 需另取）
-native/spikes/coreml/.venv-coreml/bin/python native/scripts/convert_coreml_models.py
+#    转换脚本需要 Python 环境（coremltools/onnx/onnx2torch/onnxslim/torch/ultralytics，
+#    建法见 docs/native/spikes/coreml-conversion.md §0）；已编译过的直接跳过本步。
+python native/scripts/convert_coreml_models.py   # 首次或模型更新时
 bash native/scripts/compile-models.sh
 
 # 3. 构建 .app（ad-hoc 签名，本地分发）
