@@ -6,7 +6,7 @@ import RedactionPipeline
 import RedactionNER
 
 /// Native SwiftUI port of the real frontend (frontend/src):
-/// Layout = Sidebar (248px) + inset content: AppHeader (h48) + Playground page.
+/// Layout = Sidebar (210px = 15rem @14px root, frontend sidebar.tsx) + inset content: AppHeader (h48) + Playground page.
 /// Preview stage = toolbar + paper/graph area (left) + entity panel (344px right).
 /// Result stage = black hero banner + compare view + mapping rail.
 struct ContentView: View {
@@ -16,7 +16,7 @@ struct ContentView: View {
         HStack(spacing: 0) {
             if !model.sidebarCollapsed {
                 SidebarView()
-                    .frame(width: 248)
+                    .frame(width: 210)
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
             Divider().overlay(DS.border)
@@ -59,7 +59,7 @@ struct ContentView: View {
     }
 }
 
-// MARK: - Sidebar (248px, bg #f5f5f6) — mirrors app-sidebar.tsx
+// MARK: - Sidebar (210px, bg #f5f5f6) — mirrors app-sidebar.tsx (SIDEBAR_WIDTH = 15rem)
 
 struct SidebarView: View {
     @EnvironmentObject var model: AppModel
@@ -89,13 +89,15 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Brand header
-            HStack {
+            // Brand header — simple shield mark + name (mirrors brand-logo.svg / sidebar header)
+            HStack(spacing: 8) {
+                BrandMark()
+                    .frame(width: 20, height: 20)
                 Text(L.t("非结构化数据处理中台"))
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(DS.sidebarForegroundStrong)
                     .lineLimit(1)
-                Spacer()
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, 14)
             .frame(height: 44)

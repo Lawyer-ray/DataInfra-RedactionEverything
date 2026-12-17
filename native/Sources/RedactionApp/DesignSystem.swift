@@ -162,6 +162,26 @@ extension Color {
     }
 }
 
+
+/// Simple brand mark — green rounded square + white shield (mirrors frontend/public/brand-logo.svg).
+/// Used in the sidebar brand header and as the app icon source.
+struct BrandMark: View {
+    var body: some View {
+        GeometryReader { g in
+            let s = min(g.size.width, g.size.height)
+            ZStack {
+                RoundedRectangle(cornerRadius: s * 0.25, style: .continuous)
+                    .fill(Color(hex: 0x10A37F))
+                Image(systemName: "lock.shield.fill")
+                    .font(.system(size: s * 0.56, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: s, height: s)
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+}
+
 // MARK: - Shared components
 
 /// Tactile press feedback (subtle opacity/scale) — makes plain-styled buttons feel native.
@@ -269,7 +289,8 @@ struct DSNavItem: View {
             }
             .foregroundStyle(active ? DS.sidebarForegroundStrong : DS.sidebarForeground)
             .padding(.horizontal, 8)
-            .frame(height: 30)
+            .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+            .contentShape(Rectangle())            // whole row (incl. trailing blank) is clickable
             .background(active ? DS.sidebarPrimary : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 6))
         }

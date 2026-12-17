@@ -32,6 +32,7 @@ mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources" "${APP}/Contents/Fr
 cp "${BIN_DIR}/RedactionApp" "${APP}/Contents/MacOS/RedactionApp"
 cp "${SCRIPT_DIR}/ThirdParty/pdfium/lib/libpdfium.dylib" "${APP}/Contents/Frameworks/"
 cp "${SCRIPT_DIR}/ThirdParty/ort/lib/libonnxruntime.dylib" "${APP}/Contents/Frameworks/"
+cp "${SCRIPT_DIR}/AppIcon.icns" "${APP}/Contents/Resources/AppIcon.icns" 2>/dev/null || true
 cp "${SCRIPT_DIR}/ThirdParty/pdfium/LICENSE" "${APP}/Contents/Resources/PDFIUM-LICENSE"
 cp -R "${SCRIPT_DIR}/ThirdParty/pdfium/licenses" "${APP}/Contents/Resources/pdfium-licenses"
 cp "${SCRIPT_DIR}/ThirdParty/ort/LICENSE" "${APP}/Contents/Resources/ONNXRUNTIME-LICENSE" 2>/dev/null || true
@@ -71,6 +72,7 @@ cat > "${APP}/Contents/Info.plist" <<'PLIST'
   <key>CFBundleVersion</key><string>0.1.0</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleExecutable</key><string>RedactionApp</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
