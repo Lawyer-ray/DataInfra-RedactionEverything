@@ -14,6 +14,7 @@ let package = Package(
         .library(name: "RedactionVision", targets: ["RedactionVision"]),
         .library(name: "RedactionNER", targets: ["RedactionNER"]),
         .library(name: "RedactionPDF", targets: ["RedactionPDF"]),
+        .library(name: "RedactionPipeline", targets: ["RedactionPipeline"]),
         .executable(name: "redactctl", targets: ["redactctl"]),
         .executable(name: "RedactionApp", targets: ["RedactionApp"]),
     ],
@@ -62,7 +63,8 @@ let package = Package(
             ]
         ),
         .target(name: "RedactionOCR", dependencies: ["RedactionCore"]),
-        .target(name: "RedactionVision", dependencies: ["RedactionCore", "CORT", "RedactionOCR"]),
+        .target(name: "RedactionVision", dependencies: ["RedactionCore", "CORT", "RedactionOCR"],
+                linkerSettings: [.linkedFramework("CoreML"), .linkedFramework("Vision")]),
         .target(name: "RedactionNER", dependencies: ["RedactionCore", "CNER"]),
         .target(
             name: "RedactionPDF",
@@ -76,13 +78,17 @@ let package = Package(
                 ])
             ]
         ),
-        .executableTarget(name: "redactctl", dependencies: [
+        .target(name: "RedactionPipeline", dependencies: [
             "RedactionCore", "RedactionDocIO", "RedactionOCR", "RedactionVision",
             "RedactionNER", "RedactionPDF",
         ]),
+        .executableTarget(name: "redactctl", dependencies: [
+            "RedactionCore", "RedactionDocIO", "RedactionOCR", "RedactionVision",
+            "RedactionNER", "RedactionPDF", "RedactionPipeline",
+        ]),
         .executableTarget(name: "RedactionApp", dependencies: [
             "RedactionCore", "RedactionDocIO", "RedactionOCR", "RedactionVision",
-            "RedactionNER", "RedactionPDF",
+            "RedactionNER", "RedactionPDF", "RedactionPipeline",
         ]),
         .testTarget(name: "RedactionCoreTests", dependencies: ["RedactionCore", "RedactionDocIO"]),
     ]

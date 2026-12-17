@@ -83,7 +83,8 @@ public enum NativeScannedGolden {
     /// through the native pipeline (PDFium render → Vision OCR → OCR+HaS NER → match).
     public static func build(pdfPath: String, pdfData: Data, ner: HybridNERLike?,
                              dpi: Double = 150,
-                             sealModelPath: String? = nil) async throws -> GoldenArtifact {
+                             sealModelPath: String? = nil,
+                             visual: VisualPipeline? = nil) async throws -> GoldenArtifact {
         let pageCount = try pdfiumPageCount(data: pdfData)
         var allOCR: [GoldenOCROne] = []
         var allEntities: [GoldenEntity] = []
@@ -93,7 +94,21 @@ public enum NativeScannedGolden {
         for i in 0..<pageCount {
             let res = try await NativeScannedPipeline.processPage(pdfData: pdfData, pageIndex: i, dpi: dpi, ner: ner)
             let W = Double(res.pageWidth), H = Double(res.pageHeight)
-            if let sd = sealDetector {
+            if let vp = visual {
+                // Full native visual pipeline: orientation + Vision faces/barcodes +
+                // signature CoreML + DocLayout ORT + red-seal + YOLOWorld CoreML.
+                let bmp = try pdfiumRenderPage(data: pdfData, pageIndex: i, dpi: dpi)
+                let boxes = vp.detect(pixels: NativeVisualPipeline.rgba(from: bmp),
+                                      width: bmp.width, height: bmp.height,
+                                      categories: ["official_seal", "signature"])
+                for d in boxes {
+                    allRegions.append(GoldenRegion(page: i + 1, id: nil, type: d.category,
+                                                   x: d.x, y: d.y, width: d.width, height: d.height,
+                                                   confidence: d.confidence, source: "visual_features",
+                                                   sourceDetail: d.category == "official_seal" ? "pp_doclayout" : "signature_yolo",
+                                                   text: d.category == "official_seal" ? "公章" : "签字"))
+                }
+            } else if let sd = sealDetector {
                 // reuse the rendered bitmap for seal detection (RGB888 RGBA plane)
                 let bmp = try pdfiumRenderPage(data: pdfData, pageIndex: i, dpi: dpi)
                 let dets = try sd.detectSeals(pixels: NativeVisualPipeline.rgba(from: bmp), width: bmp.width, height: bmp.height)

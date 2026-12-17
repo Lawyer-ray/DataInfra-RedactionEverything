@@ -8,6 +8,7 @@ import RedactionOCR
 import RedactionVision
 import RedactionNER
 import RedactionPDF
+import RedactionPipeline
 
 struct RecentFile: Identifiable, Equatable {
     let id = UUID()
@@ -28,7 +29,14 @@ struct RedactionOutcome {
 
 @MainActor
 final class AppModel: ObservableObject {
+    enum Page: String { case single, batch, history, settings }
     enum Stage: Equatable { case upload, loading, preview, result }
+
+    @Published var page: Page = .single
+    @Published var jobs: [BatchJob] = []
+    @Published var activeJobID: UUID? = nil
+    @Published var batchRunning: Bool = false
+    @Published var settingsPreset: String = "默认清单"
 
     @Published var stage: Stage = .upload
     @Published var fileURL: URL?
@@ -63,10 +71,83 @@ final class AppModel: ObservableObject {
     private var nerService: HybridNERService?
     private var ocrHasService: OcrHasNerService?
     private var sealDetector: DocLayoutSealDetector?
+    private var visualPipeline: VisualPipeline?
 
     init() {
         selectedTypeIDs = Set(HybridNERService.defaultEntityTypes().map { $0.id })
         resolveModelPaths()
+        jobs = BatchStore.shared.all()
+    }
+
+    // MARK: - Batch (M6b)
+
+    func pickBatchFiles() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.plainText, .pdf, .image, .init(filenameExtension: "docx")!]
+        guard panel.runModal() == .OK else { return }
+        let items = panel.urls.map { url in
+            BatchItem(path: url.path, name: url.lastPathComponent, stage: .queued)
+        }
+        let job = BatchJob(name: "批量任务 \(jobs.count + 1)", mode: replacementMode.rawValue, items: items)
+        BatchStore.shared.upsert(job)
+        jobs = BatchStore.shared.all()
+        activeJobID = job.id
+        runJob(job)
+    }
+
+    func runJob(_ job: BatchJob, retryFailed: Bool = false) {
+        guard !batchRunning else { return }
+        batchRunning = true
+        let engines = NativeEngines()
+        let cfg = RedactionConfig(replacementMode: replacementMode)
+        let outDir = (FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())).appendingPathComponent("RedactionEverything/输出", isDirectory: true)
+        try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+        Task.detached { [weak self] in
+            let runner = BatchRunner(store: .shared)
+            let result = await runner.run(job: job, retryFailed: retryFailed) { item in
+                var item = item
+                do {
+                    let insp = try await FileProcessor.inspect(path: item.path, engines: engines)
+                    let outcome = try FileProcessor.redact(path: item.path, inspection: insp, config: cfg)
+                    let outURL = outDir.appendingPathComponent(outcome.outputName)
+                    try outcome.outputData.write(to: outURL)
+                    item.stage = .done
+                    item.entityCount = insp.entities.count
+                    item.redactedCount = outcome.redactedCount
+                    item.outputPath = outURL.path
+                    item.finishedAt = Date().timeIntervalSince1970
+                } catch {
+                    item.stage = .failed
+                    item.error = error.localizedDescription
+                    item.finishedAt = Date().timeIntervalSince1970
+                }
+                return item
+            }
+            engines.shutdown()
+            await MainActor.run {
+                self?.jobs = BatchStore.shared.all()
+                self?.activeJobID = result.id
+                self?.batchRunning = false
+                self?.statusMessage = "批量完成: \(result.doneCount)/\(result.items.count)"
+            }
+        }
+    }
+
+    func cancelBatch() {
+        // BatchRunner cancel is per-run; set flag via a fresh runner is not shared — mark job cancelled.
+        if let id = activeJobID, var job = BatchStore.shared.job(id) {
+            job.cancelled = true
+            BatchStore.shared.upsert(job)
+            jobs = BatchStore.shared.all()
+        }
+    }
+
+    func deleteJob(_ id: UUID) {
+        BatchStore.shared.delete(id)
+        jobs = BatchStore.shared.all()
     }
 
     // MARK: - Derived
@@ -138,6 +219,16 @@ final class AppModel: ObservableObject {
         return roots
     }
 
+    private func resolveVisionModelsDir() -> String {
+        for root in searchRoots() {
+            let dir = root.appendingPathComponent("native/models/vision/compiled").path
+            if FileManager.default.fileExists(atPath: dir + "/doc_orientation_fp16.mlmodelc") {
+                return dir
+            }
+        }
+        return "native/models/vision/compiled"
+    }
+
     private func resolveModelPaths() {
         let env = ProcessInfo.processInfo.environment
         let relNer = "backend/models/has/has_4.0_0.6B.Q8_0.gguf"
@@ -170,6 +261,17 @@ final class AppModel: ObservableObject {
             ocrHasService = OcrHasNerService(engine: engine)
             if sealDetector == nil, !sealModelPath.isEmpty {
                 sealDetector = try? DocLayoutSealDetector(modelPath: sealModelPath)
+            }
+            if visualPipeline == nil {
+                let dir = resolveVisionModelsDir()
+                let vp = VisualPipeline(
+                    config: VisualPipeline.Config(),
+                    orientationModel: dir + "/doc_orientation_fp16.mlmodelc",
+                    signatureModel: dir + "/signature_yolo11n_1024_nms.mlmodelc",
+                    yoloworldModel: dir + "/yoloworld_v2_640_40p_nms.mlmodelc",
+                    yoloworldPrompts: dir + "/yoloworld_prompts.json",
+                    docLayoutModel: sealModelPath.isEmpty ? nil : sealModelPath)
+                visualPipeline = vp
             }
             nerLoaded = true
             return true
@@ -309,7 +411,18 @@ final class AppModel: ObservableObject {
                 let adapter = OCRHasAdapter(service: ocrSvc)
                 let ents = await adapter.extractScanBlocks(blockTexts: ocrBoxes.map { $0.text })
                 let blocks = OCRGeometry.blocks(from: ocrBoxes, pageWidth: pageW, pageHeight: pageH)
-                regions = OCRGeometry.matchEntitiesToOCR(blocks: blocks, entities: ents.map { ($0.type, $0.text) })
+                var matched = OCRGeometry.matchEntitiesToOCR(blocks: blocks, entities: ents.map { ($0.type, $0.text) })
+                if let vp = visualPipeline {
+                    let r = visualBoxesToRegions(vp, pageW: pageW, pageH: pageH)
+                    let existingTypes = Set(ents.map { $0.type })
+                    for reg in r where !existingTypes.contains(reg.entityType) || reg.entityType == "official_seal" {
+                        // avoid duplicate same-type text/region overlap
+                        if !matched.contains(where: { $0.entityType == reg.entityType && abs($0.left - reg.left) <= 4 && abs($0.top - reg.top) <= 4 }) {
+                            matched.append(reg)
+                        }
+                    }
+                }
+                regions = matched
                 entities = ents.enumerated().map { i, e in
                     Entity(id: "e\(i)", text: e.text, type: e.type, start: 0, end: 0, page: 1,
                            confidence: 1.0, source: .has, selected: true)
@@ -334,6 +447,26 @@ final class AppModel: ObservableObject {
         recentFiles.removeAll { $0.name == name }
         recentFiles.insert(RecentFile(name: name, kind: kind, hasOutput: hasOutput), at: 0)
         if recentFiles.count > 5 { recentFiles = Array(recentFiles.prefix(5)) }
+    }
+
+    private func visualBoxesToRegions(_ vp: VisualPipeline, pageW: Int, pageH: Int) -> [SensitiveRegion] {
+        guard let img = previewImage, let tiff = img.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff), let cg = rep.cgImage else { return [] }
+        let rgba = VisionImage.rgba(cg)
+        let boxes = vp.detect(pixels: rgba.pixels, width: rgba.width, height: rgba.height,
+                              categories: ["official_seal", "signature"])
+        var out: [SensitiveRegion] = []
+        for b in boxes {
+            let label: String = b.category == "official_seal" ? "公章" : "签字"
+            let left = Int(b.x * Double(pageW))
+            let top = Int(b.y * Double(pageH))
+            let w = Int(b.width * Double(pageW))
+            let h = Int(b.height * Double(pageH))
+            out.append(SensitiveRegion(text: label, entityType: b.category, left: left, top: top,
+                                       width: w, height: h, confidence: b.confidence,
+                                       source: "visual_features"))
+        }
+        return out
     }
 
     private func previewImageForScanPage(data: Data, dpi: Double) -> NSImage? {

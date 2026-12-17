@@ -52,6 +52,8 @@ enum DS {
     static let sigWarn = Color(hex: 0xD97706)
     static let sigErr = Color(hex: 0xDC2626)
     static let sigIdle = Color(hex: 0x71717A)
+    static let sigBlue = Color(hex: 0x2563EB)
+    static let zinc300 = Color(hex: 0xD4D4D8)
 
     static let successSurface = Color(hex: 0x10B981).opacity(0.08)
     static let successBorder = Color(hex: 0x10B981).opacity(0.22)

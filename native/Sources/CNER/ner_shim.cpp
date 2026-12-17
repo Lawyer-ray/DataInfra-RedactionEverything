@@ -40,9 +40,11 @@ static std::string apply_template(ner_context * c, const char * user_prompt) {
 
 extern "C" {
 
+static bool g_backend_inited = false;
+
 ner_context * ner_create(const char * model_path, int n_ctx, int n_threads, char * err, int err_len) {
     if (!model_path) { set_err(err, err_len, "null model path"); return nullptr; }
-    llama_backend_init();
+    if (!g_backend_inited) { llama_backend_init(); g_backend_inited = true; }
     llama_model_params mparams = llama_model_default_params();
     mparams.n_gpu_layers = 99;
     llama_model * model = llama_model_load_from_file(model_path, mparams);
@@ -78,7 +80,10 @@ void ner_destroy(ner_context * c) {
     if (c->ctx) llama_free(c->ctx);
     if (c->model) llama_model_free(c->model);
     delete c;
-    llama_backend_free();
+    // Note: intentionally do NOT call llama_backend_free() here — static engine
+    // singletons are destroyed at process exit after ggml's own atexit teardown,
+    // which double-frees the Metal device (ggml_metal_device_free abort).
+    // The process exit reclaims everything.
 }
 
 char * ner_apply_chat_template(ner_context * c, const char * user_prompt, char * err, int err_len) {

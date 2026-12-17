@@ -163,3 +163,6 @@ native/spikes/*/.build*/
 native/spikes/*/.venv*/
 native/spikes/*/vendor/
 native/ThirdParty/ort/
+
+# Native: compiled CoreML model bundles (deterministic from .mlpackage via scripts/compile-models.sh)
+native/models/vision/compiled/

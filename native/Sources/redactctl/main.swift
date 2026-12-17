@@ -7,6 +7,7 @@ import RedactionOCR
 import RedactionNER
 import RedactionPDF
 import RedactionVision
+import RedactionPipeline
 import ImageIO
 import Vision
 
@@ -457,6 +458,159 @@ struct RedactionNERAdapter: HybridNERLike {
     }
 }
 
+func Self_dummyCG() -> CGImage {
+    let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+    let ctx = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    return ctx.makeImage()!
+}
+
+func cmdBatch(_ args: [String]) throws {
+    // redactctl batch --name <name> --out-dir <dir> [--mode smart|mask|structured] [--retry-failed] [--resume] <file...>
+    var name = "batch"
+    var outDir = ""
+    var mode = "smart"
+    var retryFailed = false
+    var files: [String] = []
+    var i = 0
+    while i < args.count {
+        if args[i] == "--name", i + 1 < args.count { name = args[i+1]; i += 2 }
+        else if args[i] == "--out-dir", i + 1 < args.count { outDir = args[i+1]; i += 2 }
+        else if args[i] == "--mode", i + 1 < args.count { mode = args[i+1]; i += 2 }
+        else if args[i] == "--retry-failed" { retryFailed = true; i += 1 }
+        else if args[i].hasPrefix("--") { i += 1 }
+        else { files.append(args[i]); i += 1 }
+    }
+    let store = BatchStore.shared
+    // resume: find existing job by name
+    var job: BatchJob
+    if let existing = store.all().first(where: { $0.name == name && !$0.items.isEmpty && $0.items.contains(where: { $0.path == (files.first ?? "") }) }),
+       retryFailed || existing.items.contains(where: { $0.stage == .queued || $0.stage == .processing || $0.stage == .review }) {
+        job = existing
+        print("resuming job \(job.id.uuidString.prefix(8)) items=\(job.items.count) done=\(job.doneCount)")
+    } else {
+        job = BatchJob(name: name, mode: mode, items: files.map { path in
+            BatchItem(path: path, name: (path as NSString).lastPathComponent,
+                      stage: FileManager.default.fileExists(atPath: path) ? .queued : .failed,
+                      exists: FileManager.default.fileExists(atPath: path))
+        })
+    }
+    let outDirectory = outDir.isEmpty ? NSTemporaryDirectory() : outDir
+    try? FileManager.default.createDirectory(atPath: outDirectory, withIntermediateDirectories: true)
+    let runner = BatchRunner(store: store)
+    let engines = NativeEngines()
+    let cfg = RedactionConfig(replacementMode: ReplacementMode(rawValue: mode) ?? .smart)
+    let sem = DispatchSemaphore(value: 0)
+    var resultJob = job
+    Task.detached {
+        resultJob = await runner.run(job: job, retryFailed: retryFailed) { item in
+            var item = item
+            do {
+                let insp = try await FileProcessor.inspect(path: item.path, engines: engines)
+                let outcome = try FileProcessor.redact(path: item.path, inspection: insp, config: cfg)
+                let outURL = URL(fileURLWithPath: outDirectory).appendingPathComponent(outcome.outputName)
+                try outcome.outputData.write(to: outURL)
+                item.stage = .done
+                item.entityCount = insp.entities.count
+                item.redactedCount = outcome.redactedCount
+                item.outputPath = outURL.path
+                item.finishedAt = Date().timeIntervalSince1970
+            } catch {
+                item.stage = .failed
+                item.error = error.localizedDescription
+                item.finishedAt = Date().timeIntervalSince1970
+            }
+            return item
+        }
+        sem.signal()
+    }
+    sem.wait()
+    engines.shutdown()
+    print("job \(resultJob.id.uuidString.prefix(8)) \(resultJob.name): done=\(resultJob.doneCount)/\(resultJob.items.count) failed=\(resultJob.failedCount) progress=\(Int(resultJob.progress*100))%")
+    for it in resultJob.items {
+        print("  [\(it.stage.rawValue)] \(it.name) entities=\(it.entityCount) redacted=\(it.redactedCount)\(it.error.map { " err=" + $0 } ?? "")")
+    }
+}
+
+func cmdVisual(_ args: [String]) throws {
+    // redactctl visual --image <png> --models <dir> [--categories a,b] [--conf 0.25] [--out json]
+    var imagePath = ""
+    var modelsDir = "native/models/vision/compiled"
+    var categories: [String]? = nil
+    var conf: Double? = nil
+    var outPath = ""
+    var i = 0
+    while i < args.count {
+        if args[i] == "--image", i + 1 < args.count { imagePath = args[i+1]; i += 2 }
+        else if args[i] == "--models", i + 1 < args.count { modelsDir = args[i+1]; i += 2 }
+        else if args[i] == "--categories", i + 1 < args.count { categories = args[i+1].split(separator: ",").map(String.init); i += 2 }
+        else if args[i] == "--conf", i + 1 < args.count { conf = Double(args[i+1]); i += 2 }
+        else if args[i] == "--out", i + 1 < args.count { outPath = args[i+1]; i += 2 }
+        else { i += 1 }
+    }
+    let data = try Data(contentsOf: URL(fileURLWithPath: imagePath))
+    guard let decoded = ImageRedaction.decodeRGBA(data: data) else {
+        FileHandle.standardError.write(Data("visual: image decode failed\n".utf8)); exit(1)
+    }
+    let prompts = (modelsDir as NSString).deletingLastPathComponent + "/yoloworld_prompts.json"
+    let pipe = VisualPipeline(
+        config: VisualPipeline.Config(),
+        orientationModel: modelsDir + "/doc_orientation_fp16.mlmodelc",
+        signatureModel: modelsDir + "/signature_yolo11n_1024_nms.mlmodelc",
+        yoloworldModel: modelsDir + "/yoloworld_v2_640_40p_nms.mlmodelc",
+        yoloworldPrompts: prompts,
+        docLayoutModel: "backend/models/vision/pp_doclayoutv3/PP-DocLayoutV3.onnx"
+    )
+    let t0 = Date()
+    let boxes = pipe.detect(pixels: decoded.pixels, width: decoded.width, height: decoded.height,
+                            categories: categories, conf: conf)
+    let ms = Date().timeIntervalSince(t0) * 1000
+    // second run (warm) for timing
+    let t1 = Date()
+    _ = pipe.detect(pixels: decoded.pixels, width: decoded.width, height: decoded.height,
+                    categories: categories, conf: conf)
+    let warmMs = Date().timeIntervalSince(t1) * 1000
+    // Per-stage timings
+    var stages: [String: Double] = [:]
+    let tA = Date()
+    _ = AppleVisionDetectors.faces(cgImage: VisionImage.cgImage(data) ?? Self_dummyCG())
+    stages["faces_ms"] = Date().timeIntervalSince(tA) * 1000
+    let tB = Date()
+    _ = RedSealDetector.detect(pixels: decoded.pixels, width: decoded.width, height: decoded.height, edgeStripsOnly: false)
+    stages["redseal_ms"] = Date().timeIntervalSince(tB) * 1000
+    let tC = Date()
+    if let sig = try? makeSignatureDetector(modelPath: modelsDir + "/signature_yolo11n_1024_nms.mlmodelc") {
+        _ = try? sig.detect(pixels: decoded.pixels, width: decoded.width, height: decoded.height, conf: 0.2)
+    }
+    stages["signature_ms"] = Date().timeIntervalSince(tC) * 1000
+    let tD = Date()
+    if let yolo = try? makeYOLOWorldDetector(modelPath: modelsDir + "/yoloworld_v2_640_40p_nms.mlmodelc", promptsPath: prompts) {
+        _ = try? yolo.detect(pixels: decoded.pixels, width: decoded.width, height: decoded.height, conf: 0.25)
+    }
+    stages["yoloworld_ms"] = Date().timeIntervalSince(tD) * 1000
+    let tE = Date()
+    if let dl = try? DocLayoutSealDetector(modelPath: "backend/models/vision/pp_doclayoutv3/PP-DocLayoutV3.onnx") {
+        _ = try? dl.detectSeals(pixels: decoded.pixels, width: decoded.width, height: decoded.height)
+    }
+    stages["doclayout_ms"] = Date().timeIntervalSince(tE) * 1000
+    let tF = Date()
+    if let ori = try? DocOrientationClassifier(modelPath: modelsDir + "/doc_orientation_fp16.mlmodelc") {
+        _ = try? ori.predict(pixels: decoded.pixels, width: decoded.width, height: decoded.height)
+    }
+    stages["orientation_ms"] = Date().timeIntervalSince(tF) * 1000
+
+    let obj: [String: Any] = [
+        "elapsed_ms": ms, "warm_ms": warmMs, "stages": stages,
+        "width": decoded.width, "height": decoded.height,
+        "boxes": boxes.map { b in
+            ["category": b.category, "x": b.x, "y": b.y, "width": b.width, "height": b.height,
+             "confidence": b.confidence] as [String: Any]
+        }
+    ]
+    let out = try JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys])
+    if outPath.isEmpty { print(String(decoding: out, as: UTF8.self)) }
+    else { try out.write(to: URL(fileURLWithPath: outPath)); print("wrote \(outPath) boxes=\(boxes.count)") }
+}
+
 func cmdGoldenImage(_ args: [String]) throws {
     // redactctl golden-image --image <png> --model <gguf> --out <golden.json> [--export]
     var imagePath = ""
@@ -607,11 +761,13 @@ func cmdGoldenScan(_ args: [String]) throws {
     var outPath = ""
     var dpi = 150.0
     var sealModel = "backend/models/vision/pp_doclayoutv3/PP-DocLayoutV3.onnx"
+    var modelsDir = "native/models/vision/compiled"
     var i = 0
     while i < args.count {
         if args[i] == "--pdf", i + 1 < args.count { pdfPath = args[i+1]; i += 2 }
         else if args[i] == "--model", i + 1 < args.count { model = args[i+1]; i += 2 }
         else if args[i] == "--seal-model", i + 1 < args.count { sealModel = args[i+1]; i += 2 }
+        else if args[i] == "--models", i + 1 < args.count { modelsDir = args[i+1]; i += 2 }
         else if args[i] == "--out", i + 1 < args.count { outPath = args[i+1]; i += 2 }
         else if args[i] == "--dpi", i + 1 < args.count { dpi = Double(args[i+1]) ?? 150; i += 2 }
         else { i += 1 }
@@ -627,7 +783,16 @@ func cmdGoldenScan(_ args: [String]) throws {
     let artifact: GoldenArtifact = try runSync { () async -> GoldenArtifact in
         do {
             let sealPath = FileManager.default.fileExists(atPath: sealModel) ? sealModel : nil
-            return try await NativeScannedGolden.build(pdfPath: pdfPath, pdfData: pdfData, ner: nerAdapter, dpi: dpi, sealModelPath: sealPath)
+            let realDir = modelsDir.replacingOccurrences(of: "native/models/vision/compiled", with: "native/models/vision")
+            let promptsPath = realDir + "/yoloworld_prompts.json"
+            let vp = VisualPipeline(
+                config: VisualPipeline.Config(),
+                orientationModel: modelsDir + "/doc_orientation_fp16.mlmodelc",
+                signatureModel: modelsDir + "/signature_yolo11n_1024_nms.mlmodelc",
+                yoloworldModel: modelsDir + "/yoloworld_v2_640_40p_nms.mlmodelc",
+                yoloworldPrompts: promptsPath,
+                docLayoutModel: sealPath)
+            return try await NativeScannedGolden.build(pdfPath: pdfPath, pdfData: pdfData, ner: nerAdapter, dpi: dpi, sealModelPath: sealPath, visual: vp)
         } catch {
             FileHandle.standardError.write(Data("golden-scan error: \(error)\n".utf8))
             exit(1)
@@ -735,6 +900,8 @@ do {
     case "redact-scan": try cmdRedactScan(rest)
     case "redact-pdf-text": try cmdRedactPDFText(rest)
     case "golden-image": try cmdGoldenImage(rest)
+    case "visual": try cmdVisual(rest)
+    case "batch": try cmdBatch(rest)
     default:
         print("unknown command: \(cmd)")
         exit(1)
