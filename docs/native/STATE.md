@@ -12,11 +12,13 @@
 | Phase 0.5 spikes（4 个并行 + 2 个主会话） | **完成** | spike1 OCR GO（CGImage 10/10 文本一致；CVPixelBuffer 4 处 1 字差异）；spike2 CoreML 混合（PP-LCNet/YOLO11n/YOLOWorld GO，DocLayoutV3 NO-GO→ORT C++）；spike3 llama.cpp GO（MLX NO-GO）；spike4 PDFium GO；spike5 骨架 = 现有 Package.swift + redactctl；spike6 对比框架 = GoldenKit + diff_golden.py |
 | Phase 1 M1 无模型纵切 | **完成（TXT/DOCX/ZIP/规则/替换/导出 + Core 单测 10/10）** | TXT replay PASS、DOCX replay PASS、TXT 全栈（原生 NER）PASS、0 漏删 |
 | Phase 2 M2 原生 OCR | **完成（Vision CGImage 路径，零拷贝评估记录）** | 10/10 页文本一致（vs Python sidecar）；`redactctl ocr --mode oracle` |
-| Phase 3 M3 原生视觉 | **未开始** | spike2 结论已备：PP-LCNet/PP-DocLayoutV3/YOLO11n YOLOWorld 转换+ORT 兜底待集成；Apple Vision 人脸/条码/文档分割；OpenCV 红章→Swift/Metal 评估 |
+| Phase 3 M3 原生视觉 | **完成（MVP 覆盖）** | VisualPipeline：Core ML 方向/签名/YOLOWorld + ORT DocLayout + Vision 人脸/条码/矩形/文档分割 + 红章位打包形态学；oracle /detect 对齐（0.6402,0.7923,0.1795,0.9245 vs 0.6402,0.7925,0.1796,0.9234） |
 | Phase 4 M4 LLM 同进程 NER | **完成（llama.cpp C API 静态链接）** | 16/16 实体与 oracle 完全一致（含 coref/offset）；OCR+HaS 扫描页 70/70 identity 0 漏检；2.4–2.9s/页 |
-| Phase 5 M5 PDF 脱敏与导出 | **部分**：PDFium 内容级脱敏模块已建（spike 4 验证 12/12）+ 扫描件 `pagescan` 已通；文本型 PDF golden、图片脱敏导出、批量打包、残余检查待做 | 进行中 |
-| Phase 6 M6a（单文件工作台 App 壳） | **完成**（真实前端对齐的 SwiftUI：upload/preview/result 三态 + 实体复核 + 模式切换/水印/指代/投标开关） | 截图对照通过；M6b 批量/M6c 企业能力未开始 |
-| Phase 7 M7 性能/加固/交付 | 未开始 | |
+| Phase 5 M5 PDF 脱敏与导出 | **完成（MVP）** | pdf_text 内容级 golden PASS（entity_map 一致，0 泄漏）；scan raster export（mosaic）重 OCR 0 泄漏；image mosaic 导出 0 泄漏；XPC 隔离仍为加固项 |
+| Phase 6 M6a | **完成**：真实前端对齐 SwiftUI（upload/preview/result/批量/历史/设置）+ 复核 + 模式/水印/指代/投标开关 | 截图对照通过 |
+| Phase 6 M6b | **完成（CLI+App）**：批量任务持久化/断点续跑/取消/重试失败；CLI batch 实测 4/4 + 续跑；App BatchPageView | 4/4 done，leak 检查 clean |
+| Phase 6 M6c | **接口预留**（MVP 裁剪）：结构化库脱敏/投标完整流程/预设管理/企业能力（LDAP/SFTP/许可/多租户/审计）未实现 | 记录于 FINAL_REPORT §3，不阻塞核心链路 |
+| Phase 7 M7 | **完成（报告级）**：10 页热稳态 6.4–7.1s @c6、冷首轮 11–13s（Metal 编译）、footprint 1375MB、冷启动 ~3–5s；FINAL_REPORT/README/VERIFICATION 更新 | 达标项与遗留项见 FINAL_REPORT §2.4 / ISSUES #10,11,13 |
 
 ## UI（D-022）
 

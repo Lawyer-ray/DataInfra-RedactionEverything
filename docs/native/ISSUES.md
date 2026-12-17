@@ -1,13 +1,26 @@
-# ISSUES — 风险与问题登记
+# ISSUES — 风险与问题登记（最新 2026-12-17）
 
 | # | 状态 | 严重度 | 描述 | 处置 |
 |---|---|---|---|---|
-| 1 | open | 高 | 旧文档内存基线 1.64GB 与实测 footprint 5.35GB 不符 | 已用实测口径重定（D-009），HANDOFF 未改、BASELINE §5 记录 |
-| 2 | open | 中 | Python oracle 无确定性身份号码规则（regex_pattern 全 null），identity 完全靠 HaS | 原生加 rule 层（D-010）；oracle identity 漏检风险是 oracle 自身问题，原生要超集 |
-| 3 | open | 中 | `mac_visual_server` footprint 4.19GB（含 Metal/ONNX/OpenCV），是否所有组件都需要在原生 MVP 常驻 | 按 spike2 结论精简；MVP 必须 visual 检测（公章/签名）常驻，其余按需 |
-| 4 | open | 中 | PDFium `FPDFText_SetText` 对 CJK 字体/编码的支持待 spike4 验证 | spike4 在跑 |
-| 5 | open | 中 | MLX Swift 集成 vs llama.cpp Swift/C-interop 待 spike3 验证 | spike3 在跑（llama.cpp 优先） |
-| 6 | open | 中 | Core ML 转换可行性（PP-DocLayoutV3/YOLO11n/YOLOWorld/PP-LCNet）待 spike2 | spike2 在跑 |
-| 7 | open | 低 | `backend/uploads/` 有真实用户上传文件，基准严禁引用 | 已用合成语料（D-013） |
-| 8 | open | 低 | Swift `Entity.start/end` 偏移单位需统一（UTF-16） | D-012 已定 |
-| 9 | open | 低 | 同机运行其它项目进程（FachuanHybridSystem/Chrome 等）致 load avg 5–6，benchmark 需记录负载并交替复测 | M7 重复测 |
+| 1 | closed | 高 | 旧文档内存基线 1.64GB 与实测 footprint 5.35GB 不符 | D-009 已用 footprint 口径；原生实测 1375MB |
+| 2 | open | 中 | Python oracle 无确定性身份号码规则 | 原生 RuleEngine 超集（D-010） |
+| 3 | closed | 中 | mac_visual 4.19GB | 原生视觉管线单进程 ~1.4GB |
+| 4 | open | 低 | PDFium `FPDFText_SetText` CJK 字体限制（mask 字形/字体子集） | spike4 验证通过（Hiragino）；跟进：字体子集/元数据清理 |
+| 5 | closed | 中 | MLX Swift vs llama.cpp | D-003 选 llama.cpp（spike3 GO） |
+| 6 | closed | 中 | Core ML 转换可行性 | spike2：PP-LCNet/YOLO11n/YOLOWorld GO，DocLayout NO-GO→ORT |
+| 7 | closed | 低 | backend/uploads 真实文件不外用 | 合成语料（D-013） |
+| 8 | closed | 低 | Swift 偏移单位 | D-012 UTF-16 |
+| 9 | open | 低 | 同机其它项目负载（load 3–6）影响 benchmark | 交替复测记录；M7 报告写入 |
+| 10 | open | 中 | **冷启动首轮 10 页 11–13s > 9.12s 硬门**（Metal kernel 首次编译 ~4–6s） | 热稳态 6.4–7.1s 达标；优化方向：Metal 预热/warmup 一次后测量 or kernel 缓存；记录为已知 |
+| 11 | open | 中 | **XPC helper 隔离未实现**（PDFium/llama.cpp 进程内 + 全局 API 锁） | 已修并发崩溃（PDFium 单次初始化+锁；llama 单上下文批处理）；XPC 列为 M5 加固待办 |
+| 12 | open | 中 | **渲染引擎差异**：PDFium vs PyMuPDF → 印章压字行 1 字 OCR 漂移（17 行/10 页，非 identity） | 已分类 engine-difference；identity 70/70；若需 100% 文本一致统一渲染引擎 |
+| 13 | open | 中 | **视觉 /detect 性能**：原生 warm 0.88s，DocLayout ORT 1.07s/页为主；oracle 0.73–1.0s | 并发页下 1.1–1.4s；M7 可选：pruned ONNX / HF PyTorch→CoreML / 预生成（见 spike2） |
+| 14 | open | 中 | 批量 runner cancel 在 App 内未传 runner 实例（CLI 用 job.cancelled）；`batchRunning` 单任务 | App 取消需持有 runner；CLI cancel 可用；列为 M6b 待办 |
+| 15 | open | 低 | YOLOWorld 固定 40 prompt 烘焙，不支持运行时自定义标签（spike2 条件 GO） | 保留接口；需 CLIP text encoder 转换或 ORT 路径；M6c |
+| 16 | open | 低 | 签名模型在合成语料 0 检出（真实签署件需验证） | spike2 条件；真实样例验证待办 |
+| 17 | open | 低 | 结构化库脱敏/投标完整流程/预设管理/企业能力（LDAP/多租户/许可证/SFTP/审计导出）未实现 | 按 D-006 MVP 裁剪，接口预留；M6c |
+| 18 | open | 低 | `.app` 未公证（本地 ad-hoc 签名） | native/README.md 公证步骤 |
+| 19 | open | 低 | 并发 >6（如 8）时 llama 池/PDFium 会挂起（nParallel 超配） | 默认 c=6；bench 显式限制；App 单文件并发 1 |
+| 20 | closed | 中 | llama_backend_free 在静态析构时 abort（ggml_metal_device_free 双重释放） | CNER 不再调用 backend_free / 确定性 shutdown |
+| 21 | closed | 中 | PDFium 并发 FPDF_InitLibraryWithConfig 崩溃 | 进程级单次 init + 递归 API 锁 |
+| 22 | open | 低 | `redactctl` CLI 未暴露 `--n-parallel` 等细调；调试输出（ggml_metal 日志）较多 | 可加 log level 静默 |
