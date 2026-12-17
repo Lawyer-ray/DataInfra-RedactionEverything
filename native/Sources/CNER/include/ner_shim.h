@@ -1,8 +1,9 @@
 // CNER — C shim over llama.cpp for in-process HaS NER (no HTTP, no ports).
 // See docs/native/spikes/llm-inprocess.md (SPIKE 3) for the validated design.
 //
-// Pool: one shared llama_model + N contexts (n_seq_max=1 each) so NER requests
-// can run in parallel (mirrors llama-server -np 4: 4 slots share one model).
+// Pool: one shared llama_model + ONE context with n_seq_max=n_parallel. A worker
+// thread continuous-batches queued prompts (distinct seq ids) and reuses KV prompt
+// prefixes per slot (mirrors llama-server -np N).
 #ifndef CNER_SHIM_H
 #define CNER_SHIM_H
 

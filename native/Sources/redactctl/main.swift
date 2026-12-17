@@ -120,6 +120,9 @@ func extractTextFromBytes(_ blob: Data, kind: String, fileName: String) -> Strin
             for i in 0..<pdf.pageCount { hay += "\n" + (pdf.page(at: i)?.string ?? "") }
             hay += "\n" + String(describing: pdf.documentAttributes ?? [:])
         }
+        // PDFium xref/stream scan: decompressed content streams catch text that PDFKit
+        // extraction may miss (and mirrors the oracle residual check).
+        hay += "\n" + PDFStreamScan.inflateStreams(blob)
         // raw bytes latin1 (catches uncompressed streams/metadata)
         hay += "\n" + String(decoding: blob, as: UTF8.self)
         return hay
@@ -487,7 +490,7 @@ func cmdBench(_ args: [String]) throws {
     }
     let pdfData = try Data(contentsOf: URL(fileURLWithPath: pdfPath))
     let tBoot = Date()
-    let engine = try HaSNerEngine(modelPath: model, nCtx: 8192, nThreads: 6, nParallel: Int32(concurrency))
+    let engine = try HaSNerEngine(modelPath: model, nCtx: HaSNerEngine.makePoolContext(perSeq: 2048, parallel: concurrency), nThreads: 6, nParallel: Int32(concurrency))
     let ocrSvc = OcrHasNerService(engine: engine)
     let modelsDir = "native/models/vision/compiled"
     let vp = VisualPipeline(

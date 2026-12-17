@@ -8,6 +8,11 @@ import RedactionCore
 public final class HaSNerEngine: @unchecked Sendable {
     private var pool: OpaquePointer?
     private let lock = NSLock()
+    public let perSeqContext: Int
+
+    public static func makePoolContext(perSeq: Int, parallel: Int) -> Int32 {
+        Int32(max(perSeq, 512) * max(parallel, 1))
+    }
 
     public struct GenerateResult: Sendable {
         public let text: String
@@ -25,6 +30,7 @@ public final class HaSNerEngine: @unchecked Sendable {
                           userInfo: [NSLocalizedDescriptionKey: String(cString: err)])
         }
         self.pool = c
+        self.perSeqContext = Int(nCtx) / max(1, Int(nParallel))
     }
 
     deinit {

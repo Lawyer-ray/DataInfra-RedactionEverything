@@ -330,8 +330,13 @@ char * ner_pool_generate(ner_pool * p, const char * prompt, int max_tokens,
     if (chat.empty()) { set_err(err, err_len, "chat template failed"); return nullptr; }
     int32_t n_prompt = -llama_tokenize(p->vocab, chat.c_str(), chat.size(), nullptr, 0, true, true);
     if (n_prompt <= 0) { set_err(err, err_len, "tokenize failed"); return nullptr; }
-    if (n_prompt + max_tokens > p->n_ctx) {
-        set_err(err, err_len, "prompt exceeds per-sequence context");
+    // n_ctx is the TOTAL context shared across n_seq_max sequences (llama-server -c N -np K
+    // semantics: per-seq budget = N/K). Enforce the per-sequence budget here so a long page
+    // cannot starve/overflow the other sequences in the same context.
+    int32_t per_seq_ctx = p->n_ctx / (p->n_parallel > 0 ? p->n_parallel : 1);
+    if (per_seq_ctx < 256) per_seq_ctx = p->n_ctx;
+    if (n_prompt + max_tokens > per_seq_ctx) {
+        set_err(err, err_len, "prompt+max_tokens exceeds per-sequence context");
         return nullptr;
     }
     auto req = std::make_shared<ner_request>();

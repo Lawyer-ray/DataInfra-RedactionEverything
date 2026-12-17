@@ -40,11 +40,12 @@ public struct SensitiveRegion: Sendable, Equatable {
     public var height: Int
     public var confidence: Double
     public var source: String
+    public var page: Int
     public init(text: String, entityType: String, left: Int, top: Int, width: Int, height: Int,
-                confidence: Double, source: String) {
+                confidence: Double, source: String, page: Int = 1) {
         self.text = text; self.entityType = entityType
         self.left = left; self.top = top; self.width = width; self.height = height
-        self.confidence = confidence; self.source = source
+        self.confidence = confidence; self.source = source; self.page = page
     }
 }
 

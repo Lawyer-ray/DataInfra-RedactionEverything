@@ -11,6 +11,9 @@ import RedactionCore
 ///
 /// Runs in-process via `HaSNerEngine` (llama.cpp C API). No HTTP.
 public final class HybridNERService: @unchecked Sendable {
+    /// Set when the last extract() had at least one chunk failure and produced no entities
+    /// (callers can surface it instead of claiming "no sensitive data").
+    public private(set) var lastError: String?
     public struct EntityTypeConfig: Sendable {
         public var id: String
         public var name: String
@@ -101,6 +104,7 @@ public final class HybridNERService: @unchecked Sendable {
             let isCustom = et.id.lowercased().hasPrefix("custom_") || canonical.hasPrefix("CUSTOM_")
             return Self.hasSemanticTypeIDs.contains(canonical) || isCustom || !hasRegex
         }
+        var chunkErrors: [String] = []
         if !semanticTypes.isEmpty {
             let chunks = Self.buildHasCandidateChunks(text: text)
             for chunk in chunks {
@@ -110,10 +114,12 @@ public final class HybridNERService: @unchecked Sendable {
                     all.append(contentsOf: filtered)
                 } catch {
                     // degradation: single chunk failure does not kill others
+                    chunkErrors.append(error.localizedDescription)
                     continue
                 }
             }
         }
+        lastError = (all.isEmpty && !chunkErrors.isEmpty) ? chunkErrors.first : nil
 
         // Stage 3: cross-validate
         return Self.crossValidate(all, text: text, enabledTypeIDs: enabledTypeIDs,
@@ -209,7 +215,8 @@ public final class HybridNERService: @unchecked Sendable {
             nameToID[canonicalTypeID(et.id)] = canonicalTypeID(et.id)
         }
         let prompt = HaSNerPrompt.build(text: chunk.text, types: chineseNames)
-        let maxTok = Int32(HaSNerPrompt.maxTokens(types: chineseNames, text: chunk.text))
+        let maxTok = Int32(HaSNerPrompt.maxTokens(types: chineseNames, text: chunk.text,
+                                                   contextTokens: engine.perSeqContext))
         let result = try engine.generate(userPrompt: prompt, maxTokens: maxTok)
         guard let parsed = HaSNerPrompt.parseJSONObject(result.text) else { return [] }
 

@@ -31,12 +31,17 @@ public final class BatchRunner: @unchecked Sendable {
         current.cancelled = false
         lock.lock(); cancelled = false; lock.unlock()
         store.upsert(current)
+        // Honour a cancel flag set by another actor (App/CLI) between checkpoints.
+        func storeCancelled() -> Bool {
+            if isCancelled { return true }
+            return store.job(current.id)?.cancelled ?? false
+        }
         let pending = current.items.enumerated().filter { _, item in
             if retryFailed { return item.stage == .failed || item.stage == .queued || item.stage == .processing }
             return item.stage == .queued || item.stage == .processing
         }
         for (idx, var item) in pending {
-            if isCancelled {
+            if storeCancelled() {
                 current.cancelled = true
                 store.upsert(current)
                 return current

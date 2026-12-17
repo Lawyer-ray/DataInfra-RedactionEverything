@@ -363,81 +363,41 @@ final class AppModel: ObservableObject {
 
     private func process() async {
         guard let url = fileURL, let data = fileData else { return }
-        let kind = detectKind(name: url.lastPathComponent, data: data)
-        self.kind = kind
+        let detectedKind = detectKind(name: url.lastPathComponent, data: data)
+        self.kind = detectedKind
         defer { busy = false }
         do {
-            switch kind {
-            case "txt", "docx", "pdf_text":
-                if kind == "docx" {
-                    content = try DocxDocument(data: data).extractText()
-                    pageCount = 1
-                } else if kind == "pdf_text", let pdf = PDFDocument(data: data) {
-                    content = (0..<pdf.pageCount).map { pdf.page(at: $0)?.string ?? "" }.joined(separator: "\n\n")
-                    pageCount = pdf.pageCount
-                } else {
-                    content = TXTRedactor.decodeText(data)
-                    pageCount = 1
-                }
-                statusMessage = "识别中…"
-                guard ensureNer(), let svc = nerService else { hasError = true; stage = .preview; return }
-                let etypes = HybridNERService.defaultEntityTypes().filter { selectedTypeIDs.contains($0.id) }
-                let found = await svc.extract(text: content, entityTypes: etypes.isEmpty ? HybridNERService.defaultEntityTypes() : etypes)
-                entities = found
-                statusMessage = found.isEmpty ? "未识别到敏感信息" : "识别到 \(found.count) 处敏感信息"
-                stage = .preview
-                addRecent(hasOutput: false)
-                if ProcessInfo.processInfo.environment["REDACTION_AUTOREDACT"] == "1" { startRedaction() }
-            case "image", "pdf_scanned":
-                guard ensureNer(), let ocrSvc = ocrHasService else { hasError = true; stage = .preview; return }
-                statusMessage = "OCR 与识别中…"
-                var ocrBoxes: [OCRBox] = []
-                var pageW = 0, pageH = 0
-                if kind == "image" {
-                    let r = try VisionOCR.recognizeImageCG(data: data, config: { var c = OCRConfig(); c.includeChars = true; return c }())
-                    ocrBoxes = r.boxes
-                    let dims = ImageRedaction.decodeRGBA(data: data)
-                    pageW = dims?.width ?? 1; pageH = dims?.height ?? 1
-                    pageCount = 1
-                    previewImage = NSImage(data: data)
-                } else {
-                    let bmp = try pdfiumRenderPage(data: data, pageIndex: 0, dpi: 150)
-                    if let cg = CGImageFromBitmap(bmp) {
-                        let r = try VisionOCR.recognize(cgImage: cg, config: { var c = OCRConfig(); c.includeChars = true; return c }())
-                        ocrBoxes = r.boxes
-                    }
-                    pageW = bmp.width; pageH = bmp.height
-                    pageCount = PDFDocument(data: data)?.pageCount ?? 1
-                    previewImage = previewImageForScanPage(data: data, dpi: 150)
-                }
-                pageSize = CGSize(width: pageW, height: pageH)
-                let adapter = OCRHasAdapter(service: ocrSvc)
-                let ents = await adapter.extractScanBlocks(blockTexts: ocrBoxes.map { $0.text })
-                let blocks = OCRGeometry.blocks(from: ocrBoxes, pageWidth: pageW, pageHeight: pageH)
-                var matched = OCRGeometry.matchEntitiesToOCR(blocks: blocks, entities: ents.map { ($0.type, $0.text) })
-                if let vp = visualPipeline {
-                    let r = visualBoxesToRegions(vp, pageW: pageW, pageH: pageH)
-                    let existingTypes = Set(ents.map { $0.type })
-                    for reg in r where !existingTypes.contains(reg.entityType) || reg.entityType == "official_seal" {
-                        // avoid duplicate same-type text/region overlap
-                        if !matched.contains(where: { $0.entityType == reg.entityType && abs($0.left - reg.left) <= 4 && abs($0.top - reg.top) <= 4 }) {
-                            matched.append(reg)
-                        }
-                    }
-                }
-                regions = matched
-                entities = ents.enumerated().map { i, e in
-                    Entity(id: "e\(i)", text: e.text, type: e.type, start: 0, end: 0, page: 1,
-                           confidence: 1.0, source: .has, selected: true)
-                }
-                statusMessage = "识别到 \(entities.count) 处敏感信息"
-                stage = .preview
-                addRecent(hasOutput: false)
-            default:
-                hasError = true
-                statusMessage = "不支持的文件类型"
-                stage = .preview
+            // Multi-page aware native pipeline (same code path as batch/CLI): OCR+HaS NER,
+            // visual features (seal/signature) as selectable entities, RuleEngine identity
+            // superset, coref toggle honoured.
+            let engines = NativeEngines()
+            engines.nerModelPath = nerModelPath
+            engines.sealModelPath = sealModelPath
+            engines.visionCompiledDir = resolveVisionModelsDir()
+            engines.visionPromptsPath = (resolveVisionModelsDir() as NSString).deletingLastPathComponent + "/yoloworld_prompts.json"
+            if !engines.ensureLoaded() {
+                // fall back to App-owned engines if NativeEngines couldn't resolve
+                guard ensureNer() else { hasError = true; stage = .preview; return }
             }
+            let opts = InspectOptions(corefEnabled: corefEnabled, enableVisual: true)
+            let insp = try await FileProcessor.inspect(path: url.path, engines: engines, options: opts)
+            kind = insp.kind
+            self.kind = insp.kind
+            pageCount = insp.pageCount
+            content = insp.content
+            entities = insp.entities
+            regions = insp.regions
+            if insp.kind == "image" {
+                pageSize = CGSize(width: insp.pageSize.width, height: insp.pageSize.height)
+                previewImage = NSImage(data: data)
+            } else if insp.kind == "pdf_scanned" {
+                pageSize = CGSize(width: insp.pageSize.width, height: insp.pageSize.height)
+                previewImage = previewImageForScanPage(data: data, dpi: 150)
+            }
+            statusMessage = entities.isEmpty ? "未识别到敏感信息" : "识别到 \(entities.count) 处敏感信息"
+            stage = .preview
+            addRecent(hasOutput: false)
+            if ProcessInfo.processInfo.environment["REDACTION_AUTOREDACT"] == "1" { startRedaction() }
         } catch {
             hasError = true
             statusMessage = "处理失败: \(error.localizedDescription)"
@@ -503,84 +463,33 @@ final class AppModel: ObservableObject {
     // MARK: - Redact (preview result stage)
 
     func startRedaction() {
-        guard let url = fileURL, let data = fileData else { return }
-        let cfg = RedactionConfig(replacementMode: replacementMode,
-                                  imageRedactionMethod: imageMethod.rawValue,
-                                  watermarkText: watermarkText.isEmpty ? nil : watermarkText)
+        guard let url = fileURL else { return }
         do {
+            let engines = NativeEngines()
+            engines.nerModelPath = nerModelPath
+            engines.sealModelPath = sealModelPath
+            engines.visionCompiledDir = resolveVisionModelsDir()
+            engines.visionPromptsPath = (resolveVisionModelsDir() as NSString).deletingLastPathComponent + "/yoloworld_prompts.json"
+            let insp = Inspection(kind: kind, content: content, pageCount: pageCount,
+                                  entities: entities, regions: regions,
+                                  pageSize: (Int(pageSize.width), Int(pageSize.height)))
+            var cfg = RedactionConfig(replacementMode: replacementMode,
+                                      imageRedactionMethod: imageMethod.rawValue,
+                                      watermarkText: watermarkText.isEmpty ? nil : watermarkText)
+            cfg.bidMode = bidMode
+            let outcome = try FileProcessor.redact(path: url.path, inspection: insp, config: cfg, selectedEntityIDs: Set(entities.filter { $0.selected }.map { $0.id }))
             var out = RedactionOutcome()
-            switch kind {
-            case "txt":
-                let r = TXTRedactor.redact(text: content, entities: entities, config: cfg)
-                out.redactedText = r.content
-                out.entityMap = r.entityMap
-                out.redactedCount = r.redactedCount
-                out.outputData = Data(r.content.utf8)
-                out.outputExtension = "txt"
-                out.outputName = "redacted_" + url.lastPathComponent
-            case "docx":
-                let doc = try DocxDocument(data: data)
-                let (outData, count, map) = try doc.redacting(entities: entities, config: cfg)
-                out.entityMap = map
-                out.redactedCount = count
-                out.outputData = outData
-                out.outputExtension = "docx"
-                out.outputName = "redacted_" + url.lastPathComponent
-                let redoc = try DocxDocument(data: outData)
-                out.redactedText = try redoc.extractText()
-            case "pdf_text":
-                let ctx = RedactionContext(mode: cfg.replacementMode)
-                var targets: [PDFRedactionTarget] = []
-                var seen = Set<String>()
-                for e in entities where e.selected && seen.insert(e.text).inserted {
-                    targets.append(PDFRedactionTarget(text: e.text, replacement: ctx.getReplacement(e)))
-                }
-                let rep = try PDFContentRedactor.redact(data: data, targets: targets)
-                out.entityMap = ctx.entityMap
-                out.redactedCount = rep.totalReplaced + rep.totalRemoved
-                out.outputData = rep.output
-                out.outputExtension = "pdf"
-                out.outputName = "redacted_" + url.lastPathComponent
-                out.redactedText = (try? pdfiumExtractPages(data: rep.output).joined(separator: "\n\n")) ?? ""
-            case "image":
-                guard var decoded = ImageRedaction.decodeRGBA(data: data) else { break }
-                let boxes = selectedNormalizedBoxes()
-                ImageRedaction.applyBoxes(pixels: &decoded.pixels, width: decoded.width, height: decoded.height,
-                                          boxes: boxes, options: ImageRedactionOptions(method: imageMethod, strength: 75))
-                if let outData = ImageRedaction.encodeRGBA(decoded.pixels, width: decoded.width, height: decoded.height, type: .png) {
-                    out.outputData = outData
-                    out.redactedImage = NSImage(data: outData)
-                    out.outputExtension = "png"
-                    out.outputName = "redacted_" + url.lastPathComponent
-                    let strings = Array(Set(entities.filter { $0.selected }.map { $0.text })).sorted()
-                    var map: [String: String] = [:]
-                    let ctx = RedactionContext(mode: cfg.replacementMode)
-                    for e in entities where e.selected { map[e.text] = ctx.getReplacement(e) }
-                    out.entityMap = map
-                    out.redactedCount = min(boxes.count, strings.count)
-                }
-            case "pdf_scanned":
-                let boxes = regions.filter { r in
-                    entities.contains { $0.selected && $0.type == r.entityType && $0.text == r.text }
-                }.map { r in
-                    PDFRasterRedactor.PageBoxes(page: 1, boxes: [
-                        (Double(r.left) / Double(pageSize.width), Double(r.top) / Double(pageSize.height),
-                         Double(r.width) / Double(pageSize.width), Double(r.height) / Double(pageSize.height))
-                    ])
-                }
-                let res = try PDFRasterRedactor.redact(data: data, boxesByPage: boxes,
-                                                       options: ImageRedactionOptions(method: imageMethod, strength: 75))
-                out.outputData = res.output
-                out.outputExtension = "pdf"
-                out.outputName = "redacted_" + url.lastPathComponent
-                let ctx = RedactionContext(mode: cfg.replacementMode)
-                var map: [String: String] = [:]
-                for e in entities where e.selected { map[e.text] = ctx.getReplacement(e) }
-                out.entityMap = map
-                out.redactedCount = boxes.count
-            default: break
+            out.entityMap = outcome.entityMap
+            out.redactedCount = outcome.redactedCount
+            out.redactedText = outcome.redactedText
+            out.outputData = outcome.outputData
+            out.outputName = outcome.outputName
+            out.outputExtension = (outcome.outputName as NSString).pathExtension
+            if kind == "image" || kind == "pdf_scanned" {
+                // preview of redacted image (first page) for the result stage
+                if let img = NSImage(data: outcome.outputData) { out.redactedImage = img }
             }
-            outcome = out
+            self.outcome = out
             addRecent(hasOutput: true)
             statusMessage = "匿名化完成，共处理 \(out.redactedCount) 处"
             stage = .result

@@ -58,9 +58,10 @@
 - 基线：10 页扫描件 vision（并发6）3.64s（热缓存）；export 0.56s；footprint llama 1079MB / ocr 89MB / visual 4186MB / uvicorn 511MB / vite 123MB。
 - oracle golden 已出：`native/corpus/golden/text_contract.oracle.json`（16 实体，导出泄漏 0）。
 
-## 接下来（主会话）
+## 当前状态（2026-12-17 收尾）
 
-1. 收 4 个 spike 报告 → 写 spike5（App 骨架）/spike6（对比框架）结论 → 全部写入 `docs/native/spikes/*.md`。
-2. 生成 `scanned_10p`/`image_contract` 全量 oracle golden。
-3. 建 `native/Package.swift` 工程骨架（Core + 最小可执行 + 测试）→ M1 纵切。
-4. 每阶段：更新 STATE → 测试/golden diff → reviewer → Gate。
+全部 MVP phase 完成；M6c 企业能力接口预留；reviewer 发现的 P0/P1 已修。
+- 构建：`bash native/scripts/build-app.sh` → `native/build/RedactionEverything.app`
+- 测试：`cd native && swift test` → 10/10
+- 性能：10 页热稳态 6.0–7.1s @c6；footprint 1375 MB；冷窗口 ~1.5–3s
+- 详见 `FINAL_REPORT.md`、`VERIFICATION.md`、`ISSUES.md`。

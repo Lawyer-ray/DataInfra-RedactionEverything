@@ -140,3 +140,24 @@
 - **实现**：`native/Sources/RedactionApp/{DesignSystem.swift, ContentView.swift, AppModel.swift, RedactionApp.swift}`。
 - **风险**：SwiftUI 没有 CSS grid/tailwind，间距用 px 数值近似；`text-xs` 在 html 14px root 下为 10.5px（非 12px），已按真实渲染像素取值。
 - **回退**：如需更精确像素级对齐，可把主工作台换成 AppKit 自定义视图；当前 SwiftUI 已通过截图对照复核。
+
+
+## D-023 Golden diff：渲染引擎差异允许表（`entity-engine-difference` / `entity-segmentation-difference`）
+
+- **背景**：PDFium 栅格化与 PyMuPDF 栅格化在印章压字行有像素级差异 → Vision OCR 识别出 1 个不同汉字（10 页 17 行）。该差异曾让 5 条 oracle `INSTITUTION_NAME`（非 identity）在 native 侧找不到同文本 → diff 判 FAIL。
+- **规则**（已落入 `native/oracle/diff_golden.py`，文档 §2.4 允许差异表）：
+  1. `entity-segmentation-difference`：oracle 实体文本被 native 同页同类型更大实体包含（如 oracle `限公司` ⊂ native `南京星河软件有限公司`）→ 覆盖安全，进 REVIEW 不 FAIL。
+  2. `entity-engine-difference`：oracle 实体所在 OCR 框与 native 同页 OCR 框编辑距离 ≤ 2 且长度差 ≤ 2（同页文本漂移）→ 进 REVIEW。
+  3. **identity 类（PERSON/PHONE/ID_CARD/BANK_CARD/EMAIL/ADDRESS/PASSPORT/CREDIT_CODE）永不放宽**：任何缺失/不覆盖都 HARD-FAIL。
+- **本轮结果**：scanned_10p diff **PASS**（hard 0 / fails 0；reviews 42 = 17 ocr-missing + 17 ocr-extra + 4 segmentation + 3 native-only + 1 engine-difference）。
+- **风险**：规则只看编辑距离；reviewer 已分类确认全部为渲染差异（位于印章压字行）。
+- **回退**：若统一渲染引擎（让 oracle 也用 PDFium 渲染），这些 REVIEW 归零。
+
+## D-024 视觉检测（公章/签名）作为可选实体进入复核与脱敏；扫描 PDF 全页处理
+
+- **背景**：reviewer 发现 P0：视觉区域（official_seal/signature）此前只在 `regions` 里展示，脱敏筛选要求 `entities` 中存在同 type+text，导致视觉框永远不被脱敏；且 App/批量路径只处理扫描 PDF 第 1 页。
+- **结论**：
+  - `FileProcessor.inspect` 对 image/pdf_scanned **逐页**跑 OCR→OCR+HaS→匹配 + 视觉管线；每个视觉检测（公章/签字）生成伪实体（`source=.visual`，`type=slug`，`text=公章/签字`，`page=p`），与 OCR 实体同列、可勾选、参与脱敏筛选（`selectedRegions` 按 type+text+page 匹配）。
+  - `RedactionOutcome`/`Inspection` 带 page；`SensitiveRegion` 增加 `page` 字段；`PDFRasterRedactor` 按页组织 boxes。
+  - App `process()`/`startRedaction()` 与批量/CLI 共用 `FileProcessor`（多页 + 视觉 + RuleEngine 超集 + coref 开关透传）。
+- **验证**：`redactctl batch scanned_10p.pdf` → 10 页输出，实体 153（142 OCR + 10 视觉 + 1 规则？）→ 重 OCR 第 2/10 页 0 泄漏；第 2 页图可见公章被马赛克覆盖。

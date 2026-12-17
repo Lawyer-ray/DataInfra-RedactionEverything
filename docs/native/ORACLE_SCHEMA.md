@@ -2,8 +2,8 @@
 
 > 版本：**oracle-v1**（2026-12-16）。任何字段变更须版本号递增并在 `DECISIONS.md` 记录。
 > 生成器：`native/oracle/oracle_dump.py`（Python oracle，dev-only）。
-> 消费/生成（Swift）：`native/Sources/GoldenKit`（`GoldenArtifact` Codable）与 `native/Tests/GoldenTests`。
-> 对比器：`native/oracle/diff_golden.py`（Python）与 Swift 测试目标 `GoldenDiff`（实现同一套规则）。
+> 消费/生成（Swift）：`native/Sources/RedactionCore/Golden.swift`（`GoldenArtifact` Codable，producer=`swift-native`）。
+> 对比器：`native/oracle/diff_golden.py`（参考实现；Swift 侧用 `redactctl golden*` 产出 JSON 后交给该脚本 diff）。
 
 ## 1. 顶层结构
 

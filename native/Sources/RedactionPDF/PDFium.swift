@@ -198,3 +198,5 @@ public func pdfiumRenderPageScaled(data: Data, pageIndex: Int, scale: Double) th
         }
     }
 }
+
+

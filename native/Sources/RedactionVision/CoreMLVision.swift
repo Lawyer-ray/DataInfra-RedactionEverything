@@ -75,7 +75,7 @@ public enum VisionImage {
     }
 
     /// Letterbox RGBA into square `size` with pad value 114 (ultralytics LetterBox auto=False, scaleup=True, stride=32).
-    static func letterbox(_ pixels: [UInt8], width: Int, height: Int, size: Int) -> (pixels: [UInt8], scale: Double, padX: Double, padY: Double) {
+    static func letterbox(_ pixels: [UInt8], width: Int, height: Int, size: Int) -> (pixels: [UInt8], scale: Double, padX: Double, padY: Double, unpadW: Int, unpadH: Int) {
         // stride=32 padding computed like ultralytics: r = size / max(h, w); new_unpad = round
         let r = Double(size) / Double(max(width, height))
         let unpadW = Int((Double(height) * 0 + Double(width) * r).rounded())
@@ -96,7 +96,7 @@ public enum VisionImage {
                 out[dstRow..<(dstRow + copyW * 4)] = resized[srcRow..<(srcRow + copyW * 4)]
             }
         }
-        return (out, r, Double(left), Double(top))
+        return (out, r, Double(left), Double(top), unpadW, unpadH)
     }
 
     /// Build MLMultiArray NCHW float32 from RGBA (RGB / 255.0).
@@ -200,8 +200,9 @@ public final class YOLOGate: @unchecked Sendable {
     /// Run NMS pipeline; returns boxes in normalized top-left (x,y,w,h).
     public func detect(pixels: [UInt8], width: Int, height: Int,
                        conf: Double, iou: Double = 0.7) throws -> [VisionBox] {
-        // letterbox (pipeline expects the already-letterboxed image)
-        let (lb, _, _, _) = VisionImage.letterbox(pixels, width: width, height: height, size: inputSize)
+        // letterbox (pipeline expects the already-letterboxed image); keep the unmap
+        // parameters to convert canvas-normalized xywh back to original-image normalized.
+        let (lb, scale, padX, padY, unpadW, unpadH) = VisionImage.letterbox(pixels, width: width, height: height, size: inputSize)
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         let info = CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue)
         let provider = CGDataProvider(data: Data(lb) as CFData)!
@@ -218,11 +219,13 @@ public final class YOLOGate: @unchecked Sendable {
               let coordArr = out.featureValue(for: "coordinates")?.multiArrayValue else {
             throw CoreMLVisionError.featureMissing("confidence/coordinates")
         }
-        // confidence shape [N, 80], coordinates [N, 4] normalized xywh (letterboxed space)
+        // confidence shape [N, 80], coordinates [N, 4] normalized xywh in the LETTERBOXED
+        // canvas (0..1). Unmap back to original-image normalized coordinates.
         let n = confArr.shape[0].intValue
+        let canvas = Double(inputSize)
+        let ow = Double(max(1, unpadW)), oh = Double(max(1, unpadH))
         var results: [VisionBox] = []
         for i in 0..<n {
-            // class label = index of max in 80-wide row
             var bestCls = -1; var bestConf = 0.0
             let width80 = confArr.shape.count > 1 ? confArr.shape[1].intValue : 80
             for c in 0..<width80 {
@@ -232,8 +235,15 @@ public final class YOLOGate: @unchecked Sendable {
             guard bestConf > 0, let cat = categoryForClass(bestCls) else { continue }
             let cx = coordArr[i * 4].doubleValue, cy = coordArr[i * 4 + 1].doubleValue
             let w = coordArr[i * 4 + 2].doubleValue, h = coordArr[i * 4 + 3].doubleValue
-            results.append(VisionBox(x: max(0, cx - w / 2), y: max(0, cy - h / 2),
-                                     width: w, height: h, confidence: bestConf, category: cat))
+            // canvas-normalized → canvas px → remove pad → divide by un-padded size
+            let x1 = max(0.0, min(1.0, ((cx - w / 2) * canvas - padX) / ow))
+            let y1 = max(0.0, min(1.0, ((cy - h / 2) * canvas - padY) / oh))
+            let x2 = max(0.0, min(1.0, ((cx + w / 2) * canvas - padX) / ow))
+            let y2 = max(0.0, min(1.0, ((cy + h / 2) * canvas - padY) / oh))
+            let bx = x2 - x1, by = y2 - y1
+            if bx <= 0.002 || by <= 0.002 { continue }
+            results.append(VisionBox(x: x1, y: y1, width: bx, height: by,
+                                     confidence: bestConf, category: cat))
         }
         return results
     }

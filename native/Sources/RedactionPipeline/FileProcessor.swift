@@ -60,6 +60,9 @@ public final class NativeEngines: @unchecked Sendable {
             seal.append(res.appendingPathComponent("models/vision/pp_doclayoutv3/PP-DocLayoutV3.onnx").path)
             visDir.append(res.appendingPathComponent("models/vision/compiled").path)
         }
+        if let res = Bundle.main.resourceURL {
+            visDir.append(res.appendingPathComponent("models/vision/compiled").path)
+        }
         for root in searchRoots() {
             ner.append(root.appendingPathComponent("backend/models/has/has_4.0_0.6B.Q8_0.gguf").path)
             seal.append(root.appendingPathComponent("backend/models/vision/pp_doclayoutv3/PP-DocLayoutV3.onnx").path)
@@ -101,6 +104,19 @@ public struct Inspection: Sendable {
     public var entities: [Entity]
     public var regions: [SensitiveRegion]
     public var pageSize: (width: Int, height: Int)
+    public init(kind: String, content: String, pageCount: Int, entities: [Entity],
+                regions: [SensitiveRegion], pageSize: (width: Int, height: Int)) {
+        self.kind = kind; self.content = content; self.pageCount = pageCount
+        self.entities = entities; self.regions = regions; self.pageSize = pageSize
+    }
+}
+
+public struct InspectOptions: Sendable {
+    public var corefEnabled: Bool = true
+    public var enableVisual: Bool = true
+    public init(corefEnabled: Bool = true, enableVisual: Bool = true) {
+        self.corefEnabled = corefEnabled; self.enableVisual = enableVisual
+    }
 }
 
 public struct RedactionOutcome: Sendable {
@@ -130,7 +146,8 @@ public enum FileProcessor {
     }
 
     /// Inspect a file (parse + recognize) using native engines.
-    public static func inspect(path: String, engines: NativeEngines) async throws -> Inspection {
+    public static func inspect(path: String, engines: NativeEngines,
+                               options: InspectOptions = InspectOptions()) async throws -> Inspection {
         let url = URL(fileURLWithPath: path)
         let data = try Data(contentsOf: url)
         let kind = detectKind(name: url.lastPathComponent, data: data)
@@ -150,8 +167,16 @@ public enum FileProcessor {
             } else {
                 content = TXTRedactor.decodeText(data)
             }
-            let etypes = HybridNERService.defaultEntityTypes()
+            var etypes = HybridNERService.defaultEntityTypes()
+            if !options.corefEnabled { for i in etypes.indices { etypes[i].corefEnabled = false } }
             var entities = await hybrid.extract(text: content, entityTypes: etypes)
+            // HybridNERService swallows chunk failures (degradation); if every chunk failed we
+            // have no signal — fail closed when a non-trivial text produced zero entities AND
+            // the engine reported an error.
+            if entities.isEmpty, let err = hybrid.lastError {
+                throw NSError(domain: "FileProcessor", code: 7,
+                              userInfo: [NSLocalizedDescriptionKey: "NER failed: \(err)"])
+            }
             // Deterministic identity rule layer (D-010): validated ID/Luhn bank card/mobile/
             // email/credit-code superset so identity misses are impossible even when the
             // LLM output varies. New-only: skip spans already covered by an NER entity.
@@ -166,57 +191,77 @@ public enum FileProcessor {
             return Inspection(kind: kind, content: content, pageCount: pageCount,
                               entities: entities, regions: [], pageSize: (0, 0))
         case "image", "pdf_scanned":
-            var ocrBoxes: [OCRBox] = []
+            // Multi-page: scan/photo pages all go through OCR → OCR+HaS NER → match, and the
+            // visual pipeline (seal/signature/...) runs per page. Visual detections become
+            // first-class selectable entities (type=slug, text=公章/签字) so the review UI and
+            // redaction filter treat them like any other entity.
+            let pageCount: Int = kind == "image" ? 1 : max(1, PDFDocument(data: data)?.pageCount ?? 1)
+            var allEntities: [Entity] = []
+            var allRegions: [SensitiveRegion] = []
             var pageW = 0, pageH = 0
-            var pageCount = 1
-            var previewPixels: [UInt8]? = nil
-            var previewW = 0, previewH = 0
-            if kind == "image" {
-                let r = try VisionOCR.recognizeImageCG(data: data, config: { var c = OCRConfig(); c.includeChars = true; return c }())
-                ocrBoxes = r.boxes
-                let dims = ImageRedaction.decodeRGBA(data: data)
-                pageW = dims?.width ?? 1; pageH = dims?.height ?? 1
-                previewPixels = dims?.pixels; previewW = pageW; previewH = pageH
-            } else {
-                let bmp = try pdfiumRenderPage(data: data, pageIndex: 0, dpi: 150)
-                if let cg = cgImageFromBGRA(bmp) {
-                    let r = try VisionOCR.recognize(cgImage: cg, config: { var c = OCRConfig(); c.includeChars = true; return c }())
+            let ocrCfg: OCRConfig = { var c = OCRConfig(); c.includeChars = true; return c }()
+            for p in 0..<pageCount {
+                var ocrBoxes: [OCRBox] = []
+                var w = 0, h = 0
+                var rgbaForVisual: [UInt8]? = nil
+                if kind == "image" {
+                    let r = try VisionOCR.recognizeImageCG(data: data, config: ocrCfg)
                     ocrBoxes = r.boxes
+                    let dims = ImageRedaction.decodeRGBA(data: data)
+                    w = dims?.width ?? 1; h = dims?.height ?? 1
+                    rgbaForVisual = dims?.pixels
+                } else {
+                    let bmp = try pdfiumRenderPage(data: data, pageIndex: p, dpi: 150)
+                    if let cg = cgImageFromBGRA(bmp) {
+                        let r = try VisionOCR.recognize(cgImage: cg, config: ocrCfg)
+                        ocrBoxes = r.boxes
+                    }
+                    w = bmp.width; h = bmp.height
+                    rgbaForVisual = options.enableVisual ? NativeVisualRGBA.fromBGRA(bmp) : nil
                 }
-                pageW = bmp.width; pageH = bmp.height
-                pageCount = PDFDocument(data: data)?.pageCount ?? 1
-                previewPixels = ImageRedaction.decodeRGBA(data: data)?.pixels
-                previewW = bmp.width; previewH = bmp.height
+                if pageW == 0 { pageW = w; pageH = h }
+                let ents = await ocrHas.analyze(blockTexts: ocrBoxes.map { $0.text })
+                if let err = ocrHas.lastError {
+                    throw NSError(domain: "FileProcessor", code: 6,
+                                  userInfo: [NSLocalizedDescriptionKey: "OCR NER failed on page \(p + 1): \(err)"])
+                }
+                let blocks = OCRGeometry.blocks(from: ocrBoxes, pageWidth: w, pageHeight: h)
+                var matched = OCRGeometry.matchEntitiesToOCR(blocks: blocks, entities: ents.map { ($0.type, $0.text) })
+                for i in matched.indices { matched[i].page = p + 1 }
+                // Visual detections for this page.
+                if options.enableVisual, let vp = engines.visual, let rgba = rgbaForVisual, w > 0 {
+                    let boxes = vp.detect(pixels: rgba, width: w, height: h,
+                                          categories: ["official_seal", "signature"])
+                    for (bi, b) in boxes.enumerated() {
+                        let left = Int(b.x * Double(w)), top = Int(b.y * Double(h))
+                        let rw = Int(b.width * Double(w)), rh = Int(b.height * Double(h))
+                        let exists = matched.contains { $0.entityType == b.category && abs($0.left - left) <= 4 && abs($0.top - top) <= 4 }
+                        if exists { continue }
+                        let label = b.category == "official_seal" ? "公章" : (b.category == "signature" ? "签字" : b.category)
+                        matched.append(SensitiveRegion(text: label, entityType: b.category, left: left, top: top,
+                                                       width: rw, height: rh, confidence: b.confidence,
+                                                       source: "visual_features", page: p + 1))
+                        allEntities.append(Entity(id: "vis_\(p + 1)_\(bi)", text: label, type: b.category,
+                                                  start: 0, end: 0, page: p + 1,
+                                                  confidence: b.confidence, source: .visual, selected: true))
+                    }
+                }
+                let pageEntities = ents.enumerated().map { i, e in
+                    Entity(id: "e\(p + 1)_\(i)", text: e.text, type: e.type, start: 0, end: 0,
+                           page: p + 1, confidence: 1.0, source: .has, selected: true)
+                }
+                // de-dupe OCR entities across pages (same type+text on multiple pages is kept once
+                // per page; ids stay unique) — append per page.
+                allEntities.append(contentsOf: pageEntities)
+                allRegions.append(contentsOf: matched)
             }
-            let ents = await ocrHas.analyze(blockTexts: ocrBoxes.map { $0.text })
-            let blocks = OCRGeometry.blocks(from: ocrBoxes, pageWidth: pageW, pageHeight: pageH)
-            var matched = OCRGeometry.matchEntitiesToOCR(blocks: blocks, entities: ents.map { ($0.type, $0.text) })
-            // visual features
-            if let vp = engines.visual, let px = previewPixels, previewW > 0 {
-                var rgba = px
-                if kind == "pdf_scanned" {
-                    let bmp = try pdfiumRenderPage(data: data, pageIndex: 0, dpi: 150)
-                    rgba = NativeVisualRGBA.fromBGRA(bmp)
-                }
-                let boxes = vp.detect(pixels: rgba, width: previewW, height: previewH,
-                                      categories: ["official_seal", "signature"])
-                for b in boxes {
-                    let left = Int(b.x * Double(pageW)), top = Int(b.y * Double(pageH))
-                    let rw = Int(b.width * Double(pageW)), rh = Int(b.height * Double(pageH))
-                    let exists = matched.contains { $0.entityType == b.category && abs($0.left - left) <= 4 && abs($0.top - top) <= 4 }
-                    if exists { continue }
-                    matched.append(SensitiveRegion(text: b.category == "official_seal" ? "公章" : "签字",
-                                                   entityType: b.category, left: left, top: top,
-                                                   width: rw, height: rh, confidence: b.confidence,
-                                                   source: "visual_features"))
-                }
-            }
-            let entities = ents.enumerated().map { i, e in
-                Entity(id: "e\(i)", text: e.text, type: e.type, start: 0, end: 0, page: 1,
-                       confidence: 1.0, source: .has, selected: true)
+            // Stable id renumber for OCR entities while keeping visual ids.
+            var renumber = 0
+            for i in allEntities.indices where allEntities[i].source != .visual {
+                allEntities[i].id = "e\(renumber)"; renumber += 1
             }
             return Inspection(kind: kind, content: "", pageCount: pageCount,
-                              entities: entities, regions: matched, pageSize: (pageW, pageH))
+                              entities: allEntities, regions: allRegions, pageSize: (pageW, pageH))
         default:
             throw NSError(domain: "FileProcessor", code: 2,
                           userInfo: [NSLocalizedDescriptionKey: "unsupported kind \(kind)"])
@@ -235,7 +280,7 @@ public enum FileProcessor {
             return c
         }
         let selectedRegions = inspection.regions.filter { r in
-            entities.contains { $0.selected && $0.type == r.entityType && $0.text == r.text }
+            entities.contains { $0.selected && $0.type == r.entityType && $0.text == r.text && $0.page == r.page }
         }
         switch inspection.kind {
         case "txt":
@@ -288,8 +333,8 @@ public enum FileProcessor {
             let W = Double(max(1, inspection.pageSize.width)), H = Double(max(1, inspection.pageSize.height))
             var byPage: [Int: [(x: Double, y: Double, width: Double, height: Double)]] = [:]
             for r in selectedRegions {
-                byPage[1, default: []].append((Double(r.left) / W, Double(r.top) / H,
-                                               Double(r.width) / W, Double(r.height) / H))
+                byPage[ r.page, default: []].append((Double(r.left) / W, Double(r.top) / H,
+                                                     Double(r.width) / W, Double(r.height) / H))
             }
             let pageBoxes = byPage.map { PDFRasterRedactor.PageBoxes(page: $0.key, boxes: $0.value) }
             let res = try PDFRasterRedactor.redact(data: data, boxesByPage: pageBoxes,

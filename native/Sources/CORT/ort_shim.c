@@ -7,7 +7,6 @@
 #include <string.h>
 
 static const OrtApi * g_ort = NULL;
-static int g_ort_init = 0;
 
 static void set_err(char * err, int err_len, const char * msg) {
     if (err && err_len > 0) {
@@ -24,10 +23,7 @@ struct ort_session {
 
 ort_session * ort_session_create(const char * model_path, int intra_threads, int graph_opt,
                                  char * err, int err_len) {
-    if (!g_ort_init) {
-        g_ort = OrtGetApiBase()->GetApi(ORT_API_VERSION);
-        g_ort_init = 1;
-    }
+    g_ort = OrtGetApiBase()->GetApi(ORT_API_VERSION);
     if (!g_ort) { set_err(err, err_len, "OrtGetApiBase failed"); return NULL; }
 
     OrtEnv * env = NULL;
@@ -69,7 +65,9 @@ int ort_session_run2_f32(ort_session * s,
                          const char * out_name0, float * out0, size_t cap0, size_t * len0,
                          const char * out_name1, float * out1, size_t cap1, size_t * len1,
                          char * err, int err_len) {
-    if (!s || !g_ort) { set_err(err, err_len, "null session"); return 1; }
+    if (!s) { set_err(err, err_len, "null session"); return 1; }
+    if (!g_ort) g_ort = OrtGetApiBase()->GetApi(ORT_API_VERSION);
+    if (!g_ort) { set_err(err, err_len, "OrtGetApiBase failed"); return 1; }
     OrtValue * input_tensor = NULL;
     OrtStatus * st = g_ort->CreateTensorWithDataAsOrtValue(
         s->mem_info, (void *)input, input_len * sizeof(float),
@@ -93,14 +91,26 @@ int ort_session_run2_f32(ort_session * s,
     for (int i = 0; i < 2; ++i) {
         float * data = NULL;
         st = g_ort->GetTensorMutableData(out_values[i], (void **)&data);
-        if (st) { set_err(err, err_len, g_ort->GetErrorMessage(st)); g_ort->ReleaseStatus(st); return 1; }
+        if (st) {
+            set_err(err, err_len, g_ort->GetErrorMessage(st));
+            g_ort->ReleaseStatus(st);
+            for (int j = i; j < 2; ++j) if (out_values[j]) g_ort->ReleaseValue(out_values[j]);
+            g_ort->ReleaseValue(input_tensor);
+            return 1;
+        }
         OrtTensorTypeAndShapeInfo * info = NULL;
         g_ort->GetTensorTypeAndShape(out_values[i], &info);
         size_t count = 0;
         g_ort->GetTensorShapeElementCount(info, &count);
         g_ort->ReleaseTensorTypeAndShapeInfo(info);
         if (lens[i]) *lens[i] = count;
-        if (count > caps[i]) { set_err(err, err_len, "output buffer too small"); return 1; }
+        if (count > caps[i]) {
+            set_err(err, err_len, "output buffer too small");
+            g_ort->ReleaseValue(out_values[i]);
+            for (int j = i + 1; j < 2; ++j) if (out_values[j]) g_ort->ReleaseValue(out_values[j]);
+            g_ort->ReleaseValue(input_tensor);
+            return 1;
+        }
         memcpy(ptrs[i], data, count * sizeof(float));
         g_ort->ReleaseValue(out_values[i]);
     }

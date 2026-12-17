@@ -9,6 +9,9 @@ import RedactionCore
 /// Runs in-process via `HaSNerEngine` (llama.cpp C API). No HTTP.
 public final class OcrHasNerService: @unchecked Sendable {
     let engine: HaSNerEngine
+    /// Set when the last analyze() call failed (generation/parse error) — callers must
+    /// surface this instead of treating an empty result as "no sensitive data".
+    public private(set) var lastError: String?
     // Oracle has_client has a NER cache (text+types key, TTL 300s). We do the same:
     // without it, the AMOUNT narrowing re-ask ("数值") repeats the same page text on
     // every page and doubles NER cost per page.
@@ -136,11 +139,23 @@ public final class OcrHasNerService: @unchecked Sendable {
 
         // Primary NER pass (temp 0 greedy, like has_client.ner)
         let prompt = HaSNerPrompt.build(text: payload, types: hasLabels)
-        let maxTok = Int32(HaSNerPrompt.maxTokens(types: hasLabels, text: payload))
-        guard let primary = try? engine.generate(userPrompt: prompt, maxTokens: maxTok),
-              let parsed = HaSNerPrompt.parseJSONObject(primary.text) else {
+        let maxTok = Int32(HaSNerPrompt.maxTokens(types: hasLabels, text: payload,
+                                                  contextTokens: engine.perSeqContext))
+        do {
+            let primary = try engine.generate(userPrompt: prompt, maxTokens: maxTok)
+            guard let parsed = HaSNerPrompt.parseJSONObject(primary.text) else {
+                lastError = "NER output is not a JSON object"
+                return []
+            }
+            lastError = nil
+            return await finishAnalyze(parsed: parsed, labelToID: labelToID, key: key)
+        } catch {
+            lastError = error.localizedDescription
             return []
         }
+    }
+
+    private func finishAnalyze(parsed: [String: [String]], labelToID: [String: String], key: String) async -> [(type: String, text: String)] {
 
         // Bridge pass: reconstruct visual lines from adjacent OCR blocks (short CJK
         // prefix bridging). For full-line corpus this yields nothing; skipped when empty.
@@ -192,7 +207,8 @@ public final class OcrHasNerService: @unchecked Sendable {
                 parsedAmt = [amountLabel: bucket]
             } else {
                 let p = HaSNerPrompt.build(text: original, types: [amountLabel])
-                let mt = Int32(HaSNerPrompt.maxTokens(types: [amountLabel], text: original))
+                let mt = Int32(HaSNerPrompt.maxTokens(types: [amountLabel], text: original,
+                                                      contextTokens: engine.perSeqContext))
                 guard let res = try? engine.generate(userPrompt: p, maxTokens: mt),
                       let parsed = HaSNerPrompt.parseJSONObject(res.text) else { continue }
                 parsedAmt = parsed

@@ -40,7 +40,18 @@ for b in "${BIN_DIR}"/*.bundle; do
   [[ -e "$b" ]] && cp -R "$b" "${APP}/Contents/Resources/"
 done
 
+# llama.cpp license (MIT) — always bundle notices
+if [[ -f "${SCRIPT_DIR}/../third_party_licenses/llama.cpp.LICENSE" ]]; then cp "${SCRIPT_DIR}/../third_party_licenses/llama.cpp.LICENSE" "${APP}/Contents/Resources/" 2>/dev/null || true; fi
+[[ -f /tmp/llama.cpp/LICENSE ]] && cp /tmp/llama.cpp/LICENSE "${APP}/Contents/Resources/LLAMA-CPP-LICENSE" 2>/dev/null || true
+
 # Models: only copy when explicitly requested (weights are large, .gitignored)
+# Always bundle the compiled Core ML vision models (~33MB) — App resolves them via
+# Resources/models/vision/compiled first, then repo-relative fallback.
+if [[ -d "${SCRIPT_DIR}/models/vision/compiled" ]]; then
+  mkdir -p "${APP}/Contents/Resources/models/vision/compiled"
+  cp -R "${SCRIPT_DIR}/models/vision/compiled/"*.mlmodelc "${APP}/Contents/Resources/models/vision/compiled/"
+  cp "${SCRIPT_DIR}/models/vision/yoloworld_prompts.json" "${APP}/Contents/Resources/models/vision/" 2>/dev/null || true
+fi
 if [[ "${WITH_MODELS}" == "1" ]]; then
   mkdir -p "${APP}/Contents/Resources/models/has" "${APP}/Contents/Resources/models/vision/pp_doclayoutv3"
   cp "${SCRIPT_DIR}/../backend/models/has/has_4.0_0.6B.Q8_0.gguf" "${APP}/Contents/Resources/models/has/"

@@ -116,7 +116,8 @@ public final class VisualPipeline: @unchecked Sendable {
 
         // 3. signature YOLO11n (+ ink gate)
         if config.enableSignature, wants("signature"), let s = signature {
-            let boxes = (try? s.detect(pixels: px, width: w, height: h, conf: config.signatureConf)) ?? []
+            let sigConf = conf.map { max(0.05, min(0.95, $0)) } ?? config.signatureConf
+            let boxes = (try? s.detect(pixels: px, width: w, height: h, conf: sigConf)) ?? []
             for b in boxes where signatureHasInk(px, w, h, b) { out.append(b) }
         }
 
@@ -154,7 +155,8 @@ public final class VisualPipeline: @unchecked Sendable {
             return !set.isSubset(of: yoloOwned)
         }()
         if config.enableYOLOWorld, needsYolo, let yolo = yoloworld {
-            let boxes = (try? yolo.detect(pixels: px, width: w, height: h, conf: config.yoloworldConf)) ?? []
+            let effConf = max(0.08, min(0.35, conf ?? config.yoloworldConf))
+            let boxes = (try? yolo.detect(pixels: px, width: w, height: h, conf: effConf)) ?? []
             for b in boxes {
                 guard wants(b.category) else { continue }
                 if b.category == "official_seal" && !plausibleSeal(b.x, b.y, b.width, b.height, w, h) { continue }

@@ -33,9 +33,9 @@
 - 导入 TXT / DOCX / PDF（文本层 + 扫描件）/ 图片 ✅
 - PDF/图片：PDFium 渲染 → Vision OCR → OCR+HaS NER → OCR 实体匹配 + 视觉管线（印章/签名/人脸/条码等） ✅
 - 文本：`HybridNERService`（llama.cpp 进程内）+ 规则层（`RuleEngine`，identity 超集） ✅
-- 复核界面：实体列表（类型/来源/同组徽章、勾选、删除）、文本标注（标注审阅/涂黑预览/替换预览）、图片框叠加、模式切换（结构化/智能/掩码）、指代消解/投标模式/水印开关 ✅
+- 复核界面：实体列表（类型/来源/同组徽章、勾选、删除）、文本标注（标注审阅/涂黑预览/替换预览）、图片框叠加、模式切换（结构化/智能/掩码）、指代消解开关（已透传）、投标模式/水印（**仅配置/UI 预留，导出未消费**，见 §3） ⚠
 - 脱敏导出：TXT / DOCX / PDF 文本层（内容级）/ 扫描 PDF（栅格 mosaic 重建）/ 图片（mosaic） ✅
-- 批量：任务持久化（`~/Library/Application Support/RedactionEverything/jobs.json`）、进度、取消、断点续跑、重试失败、逐项 checkpoint（CLI `redactctl batch` 实测 4/4，续跑工作正常） ✅
+- 批量：任务持久化（`~/Library/Application Support/RedactionEverything/jobs.json`）、进度、取消（App 取消按钮 + runner.cancel + store cancelled 标记）、断点续跑、重试失败、逐项 checkpoint（CLI `redactctl batch` 实测 4/4 与续跑） ✅
 - 结构化库脱敏、投标模式完整流程、预设管理、实体类型管理：**接口/状态预留**（投标模式开关存在于 UI 与配置；结构化库脱敏为 M6c 范围，见 §3）。
 
 ### 2.3 与 Python oracle 双跑一致 ✅（identity 0 漏检）
@@ -44,18 +44,18 @@
 | TXT replay（oracle 实体 → 原生脱敏） | **PASS**（0 hard-fail，entity_map 与导出文本一致，0 泄漏） |
 | DOCX replay | **PASS**（0 泄漏，python-docx 验证） |
 | TXT 全栈（原生 NER → 脱敏导出） | **PASS**，16/16 实体（type/text/start/end/coref_id 全同） |
-| 扫描 10 页整链路 golden | **identity 70/70（0 漏检）**；0 hard-fail；37 条 review 全为 **engine-difference**（PDFium vs PyMuPDF 渲染导致的 1 字 OCR 漂移，位于印章压字行；非 identity） |
+| 扫描 10 页整链路 golden | **PASS**（hard 0 / fails 0）；identity 70/70（0 漏检）；42 条 REVIEW 全部为 engine-difference / segmentation-difference（PDFium vs PyMuPDF 渲染 1 字漂移，D-023 规则） |
 | pdf_text 内容级脱敏 | **PASS**，entity_map 与 oracle 完全一致，文本层/流/元数据/raw 0 泄漏 |
 | image 导出（mosaic） | **PASS**，重新 OCR 0 泄漏，IoU 对齐 |
 | 视觉 /detect（official_seal） | 原生 (0.6402,0.7923,0.1795,0.9245) vs oracle (0.6402,0.7925,0.1796,0.9234) — 框一致，置信度差 0.001 |
-| 扫描 10 页脱敏导出重 OCR | 全 10 页 0 原始 PII 字符串 |
+| 扫描 10 页脱敏导出重 OCR | 全 10 页输出（153 实体含 10 视觉公章），第 2/10 页重 OCR 0 泄漏（V-8） |
 
 差异判定规则：`docs/native/ORACLE_SCHEMA.md`（identity 漏检/导出泄漏/错位 = HARD-FAIL；OCR 文本差异入 review；坐标 IoU ≥ 0.5 且中心/宽高容差）。
 
 ### 2.4 性能与内存
 | 指标 | 硬门 | 实测 | 结论 |
 |---|---|---|---|
-| 10 页整栈（热，c=6，页流水线） | ≤ 9.12s | **6.4–7.1s**（首轮 11–13s，含 Metal kernel 冷编译） | 热稳态达标；冷启动首轮超门（见 ISSUES #10） |
+| 10 页整栈（热，c=6，页流水线） | ≤ 9.12s | **6.0–7.1s**（首轮 11.1s，含 Metal kernel 冷编译） | 热稳态达标；冷启动首轮超门（见 ISSUES #10） |
 | 稳态 RSS（footprint） | ≤ 1.64GB（旧口径）/ ≤ 1.5GB 目标 | **1375 MB**（打开扫描 PDF 全流程后） | ✅ 远优于 oracle 实测 5.35GB |
 | 冷启动（App 启动到可处理首个文件） | ≤ 10s | ~3–5s（窗口出现 ~1.5s；模型懒加载） | ✅ |
 | 分段耗时（c=6，热） | 必输 | render 85ms / OCR 2087ms / NER 由池并发 ~0.7s/req（10 页合计 7.3s 墙）/ visual 1470ms（含 DocLayout ORT 1.07s/页、CoreML 方向 28ms、签名 72ms、红章边缘 26ms） | 已排除页级 avg 重复计数（阶段值取自独立 bench） |
@@ -67,7 +67,7 @@
 - PDF 文本层内容级清除（PDFium 重写对象 + 非增量保存，PyMuPDF 12/12 通道验证 0 残留）；扫描件/图片为栅格重建/马赛克（不可逆）。
 - 解析路径：PDFium/llama.cpp 为 C/C++，**进程内 + 全局 API 锁**；XPC helper 隔离未实现（ISSUES #11，M5 加固项；当前 CLI/MVP 进程内可接受，已用并发崩溃修复与畸形输入测试覆盖基础健壮性）。
 - 不引入 AGPL/非商用依赖：PDFium BSD-3（第三方许可文件随 app 打包）、ONNX Runtime MIT、llama.cpp MIT、Core ML 自带。
-- 单元测试：`swift test` 10/10。
+- 单元测试：`swift test` 10/10（Core：TXT/替换策略/mask/structured/规则/校验位；DOCX 未覆盖单测，由 golden/CLI 集成验证）。
 
 ### 2.6 测试、评审与交付
 - 单测覆盖 Core（替换策略/mask/structured/规则/校验位/DOCX/TXT）。
@@ -81,10 +81,11 @@
 
 **接口预留 / 未实现（M6c 企业能力，按用户授权默认决策 §5.7 不阻塞核心链路）**：
 - 结构化库脱敏（MySQL/Postgres/SQLite 连接、字段策略、交付）— `JobStore`/配置接口预留，UI 侧栏"库表处理"入口未接线。
-- 投标模式完整流程（当前仅开关+配置字段；封面/末页删除未接进导出）。
-- 预设管理 / 实体类型管理的完整 UI（设置页展示 11 项默认清单勾选）。
+- 投标模式完整流程（封面/末页删除）与成品水印（图像/PDF 平铺叠加）—— 仅 UI/配置字段（`bidMode`/`watermarkText`）预留，导出未消费；需按 `watermark.py` 语义实现。
+- 预设管理 / 实体类型管理完整 UI（设置页展示 11 项默认清单勾选）。
 - 多租户/LDAP/许可证/API Key/SFTP/留存/审计导出（单机本地用户产品，按 D-006 裁剪）。
-- 自定义视觉 checklist（YOLOWorld 固定 40 prompt 烘焙，D-003 / spike2 限制）。
+- 自定义视觉 checklist（YOLOWorld 固定 40 prompt 烘焙，D-003 / spike2 限制）；card/文档分割 + 卡分类流程未接（VisualPipeline 仅 seal/signature 常走专有检测器）。
+- 结构化/投标/水印写入 ISSUES #17。
 
 ## 4. 已知风险与遗留（详见 ISSUES.md）
 

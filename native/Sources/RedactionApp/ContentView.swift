@@ -1037,6 +1037,9 @@ struct BatchPageView: View {
                 }
                 DSButton(title: "继续", variant: .outline, height: 26) { model.runJob(job) }
                     .disabled(model.batchRunning || job.pendingCount == 0)
+                if model.batchRunning && model.activeJobID == job.id {
+                    DSButton(title: "取消", variant: .outline, height: 26) { model.cancelBatch() }
+                }
                 DSIconButton(systemImage: "trash") { model.deleteJob(job.id) }
             }
             ProgressView(value: job.progress).tint(DS.foreground)
