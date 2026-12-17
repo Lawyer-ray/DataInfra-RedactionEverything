@@ -24,3 +24,5 @@
 | 20 | closed | 中 | llama_backend_free 在静态析构时 abort（ggml_metal_device_free 双重释放） | CNER 不再调用 backend_free / 确定性 shutdown |
 | 21 | closed | 中 | PDFium 并发 FPDF_InitLibraryWithConfig 崩溃 | 进程级单次 init + 递归 API 锁 |
 | 22 | open | 低 | `redactctl` CLI 未暴露 `--n-parallel` 等细调；调试输出（ggml_metal 日志）较多 | 可加 log level 静默 |
+| 23 | open | 中 | 扫描 10 页全量 App 流程 footprint 2.28–2.36GB（> 1.5GB 目标；单页/文本 213MB；bench 页流水 1375MB） | 视觉/ORT/llama 池常驻同时多页缓冲；M7 后续优化（释放 ORT session、懒加载 vis、流式 OCR） |
+| 24 | open | 低 | 水印/投标模式仅 UI 配置预留（导出未消费）；Bid 封面删除未实现 | 见 FINAL_REPORT §3；M6c |

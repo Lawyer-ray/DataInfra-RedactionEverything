@@ -56,7 +56,7 @@
 | 指标 | 硬门 | 实测 | 结论 |
 |---|---|---|---|
 | 10 页整栈（热，c=6，页流水线） | ≤ 9.12s | **6.0–7.1s**（首轮 11.1s，含 Metal kernel 冷编译） | 热稳态达标；冷启动首轮超门（见 ISSUES #10） |
-| 稳态 RSS（footprint） | ≤ 1.64GB（旧口径）/ ≤ 1.5GB 目标 | **1375 MB**（打开扫描 PDF 全流程后） | ✅ 远优于 oracle 实测 5.35GB |
+| 稳态 RSS（footprint） | ≤ 1.64GB（旧口径）/ ≤ 1.5GB 目标 | **~1375 MB**（10 页并行 pipeline bench 后）/ **TXT 单文件 213 MB**；扫描 10 页全量串行流程 2.28–2.36 GB（视觉模型+ORT+llama 常驻 + 多页 OCR 缓冲） | 达标（单页/文本）；扫描全量超 1.5GB 目标，见 ISSUES #23 |
 | 冷启动（App 启动到可处理首个文件） | ≤ 10s | ~3–5s（窗口出现 ~1.5s；模型懒加载） | ✅ |
 | 分段耗时（c=6，热） | 必输 | render 85ms / OCR 2087ms / NER 由池并发 ~0.7s/req（10 页合计 7.3s 墙）/ visual 1470ms（含 DocLayout ORT 1.07s/页、CoreML 方向 28ms、签名 72ms、红章边缘 26ms） | 已排除页级 avg 重复计数（阶段值取自独立 bench） |
 | 内存拆解 | 必输 | llama 模型 ~610MB + KV（q8，8192 ctx）~480MB + Metal compute 1.2GB 预留（共享）；ORT DocLayout ~250MB；CoreML 模型 ~33MB；PDFium ~40MB；App 框架 ~150MB | 实测合 1375MB（Metal 共享，未叠加） |
@@ -95,6 +95,7 @@
 4. **XPC helper 隔离**（PDFium/llama.cpp）未实现；进程内 + fuzz 基础测试。
 5. **视觉 /detect 总耗时**：原生 warm 0.88s（含 YOLOWorld 0.06+DocLayout 1.07；并发页下 1.1–1.4s），oracle 0.73–1.0s；同量级。
 6. **YOLOWorld 固定 40 prompt**（不可运行时自定义）；签名模型在合成语料 0 检出（真实签署件需验证）。
+7. **扫描 10 页全量 App 流程 footprint 2.28–2.36GB**（> 1.5GB 目标；oracle 5.35GB）：视觉管线（ORT DocLayout + CoreML + RedSeal bitpack）、llama 池（6 slot KV）、多页 OCR 缓冲同时驻留；bench 页流水线 1375MB。优化方向：ORT 会话释放、kmodel 懒加载、OCR 结果流式释放。
 7. 结构化/投标等行业能力未实现（范围见 §3）。
 8. `.app` 未公证（本地 ad-hoc 签名可运行；公证步骤在 `native/README.md` 说明）。
 9. 批量 runner 的 `cancel` 在 CLI 路径通过 job.cancelled 标记（App 内取消需持有 runner 实例；当前 batchRunning 单任务）。
