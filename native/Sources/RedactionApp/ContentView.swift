@@ -29,6 +29,7 @@ struct ContentView: View {
         }
         .background(DS.shellBg)
         .animation(.easeInOut(duration: 0.18), value: model.sidebarCollapsed)
+        .sheet(isPresented: $model.showModelSetup) { ModelSetupSheet() }
     }
 
     @ViewBuilder
@@ -264,6 +265,110 @@ struct AppHeaderView: View {
         .foregroundStyle(DS.mutedForeground)
         .padding(.horizontal, 4)
         .frame(height: 28)
+    }
+}
+
+
+// MARK: - First-run model setup sheet (Scheme B: weights not bundled in .app)
+
+struct ModelSetupSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(DS.foreground)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L.t("首次运行：需要准备大模型")).font(.system(size: DS.textTitle, weight: .semibold)).foregroundStyle(DS.foreground)
+                        Text(L.t("App 本体不含大模型权重。下面两个模型可一键下载，也可以指向已有目录。"))
+                            .font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground)
+                    }
+                }
+
+                // Required model: HaS NER
+                setupCard(ModelCatalog.hasNER, required: true)
+
+                // Optional model pair: DocLayout
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(L.t("公章布局检测（可选，缺失时自动降级）"))
+                            .font(.system(size: DS.textMeta, weight: .medium)).foregroundStyle(DS.mutedForeground)
+                        Spacer()
+                    }
+                    setupCard(ModelCatalog.docLayout, required: false)
+                    setupCard(ModelCatalog.docLayoutData, required: false)
+                }
+
+                HStack(spacing: 8) {
+                    DSButton(title: L.t("打开模型目录"), systemImage: "folder", variant: .ghost, height: 30) { model.revealModelsFolder() }
+                    DSButton(title: L.t("选择已有模型目录…"), variant: .outline, height: 30) { model.pickModelsDirectory() }
+                    Spacer()
+                    if model.requiredModelsPresent {
+                        DSButton(title: L.t("开始使用"), variant: .primary, height: 32) {
+                            Task { await model.warmup(); dismiss() }
+                        }
+                    } else if model.modelDownloading.contains(ModelCatalog.hasNER.id) {
+                        DSButton(title: L.t("取消下载"), variant: .outline, height: 32) { model.cancelModelDownload(ModelCatalog.hasNER) }
+                    } else if !model.modelDownloading.isEmpty {
+                        DSButton(title: L.t("下载中…"), variant: .outline, height: 32) {}
+                            .disabled(true)
+                    } else {
+                        DSButton(title: L.t("一键下载（约 520 MB）"), systemImage: "arrow.down.circle.fill", variant: .primary, height: 32) {
+                            model.downloadAllMissingModels()
+                        }
+                    }
+                }
+                .padding(.top, 4)
+
+                Text(L.t("模型目录：") + model.modelsDirPath)
+                    .font(.system(size: DS.textMeta, design: .monospaced)).foregroundStyle(DS.mutedForeground)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            .padding(20)
+        }
+        .frame(width: 560, height: 520)
+        .onAppear { model.refreshModelStates() }
+    }
+
+    private func setupCard(_ spec: ModelSpec, required: Bool) -> some View {
+        let present = model.modelPresent[spec.id] ?? false
+        let downloading = model.modelDownloading.contains(spec.id)
+        let frac = model.modelDownloadState[spec.id] ?? 0
+        let status = model.modelDownloadStatus[spec.id] ?? ""
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(spec.displayName).font(.system(size: DS.textSmall, weight: .medium)).foregroundStyle(DS.foreground)
+                    DSPillLabel(required ? L.t("必需") : L.t("可选"), tone: required ? .blue : .neutral)
+                }
+                Text("\(spec.fileName) · \(ByteCountFormatter.string(fromByteCount: spec.sizeBytes, countStyle: .file))")
+                    .font(.system(size: DS.textMeta, design: .monospaced)).foregroundStyle(DS.mutedForeground)
+                if downloading {
+                    ProgressView(value: frac).frame(maxWidth: 260)
+                    if !status.isEmpty { Text(status).font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground) }
+                } else if !present && !status.isEmpty {
+                    Text(status).font(.system(size: DS.textMeta)).foregroundStyle(DS.destructive).lineLimit(1)
+                }
+            }
+            Spacer()
+            if present {
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(DS.sigOk)
+                    Text(L.t("已就绪")).font(.system(size: DS.text2xs)).foregroundStyle(DS.inkGreen)
+                }
+            } else if downloading {
+                DSButton(title: L.t("取消"), variant: .outline, height: 26) { model.cancelModelDownload(spec) }
+            } else {
+                DSButton(title: L.t("下载"), systemImage: "arrow.down.circle", variant: .outline, height: 26) { model.downloadModel(spec) }
+            }
+        }
+        .padding(12)
+        .background(DS.card).clipShape(RoundedRectangle(cornerRadius: DS.radiusLg))
+        .overlay(RoundedRectangle(cornerRadius: DS.radiusLg).strokeBorder(required && !present ? DS.warningBorder : DS.border, lineWidth: 1))
     }
 }
 

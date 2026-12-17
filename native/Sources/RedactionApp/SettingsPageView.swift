@@ -35,12 +35,13 @@ struct SettingsPageView: View {
                 case .text: textTab
                 case .visual: visualTab
                 case .bid: bidTab
+                case .models: modelsTab
                 }
             }
             .padding(.horizontal, 20).padding(.vertical, 14)
         }
         .background(DS.background)
-        .onAppear { model.loadConfigState() }
+        .onAppear { model.loadConfigState(); model.refreshModelStates() }
         .sheet(isPresented: $showEditor) { EntityTypeEditor(entry: editing, isNew: isNew) }
     }
 
@@ -177,6 +178,95 @@ struct SettingsPageView: View {
             .background(DS.card).clipShape(RoundedRectangle(cornerRadius: DS.radiusXl))
             .overlay(RoundedRectangle(cornerRadius: DS.radiusXl).strokeBorder(DS.border, lineWidth: 1))
         }
+    }
+
+
+    // MARK: - Models tab (Scheme B: weights downloaded on first run, not bundled in .app)
+
+    private var modelsTab: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L.t("大模型权重不随 App 分发，首次运行或更换目录时可在此下载/指定。下载走 hf-mirror.com / huggingface.co，完成后按 SHA-256 校验。"))
+                .font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground)
+
+            // storage dir card
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(L.t("模型目录")).font(.system(size: DS.text13, weight: .semibold)).foregroundStyle(DS.foreground)
+                    Spacer()
+                    DSButton(title: L.t("打开文件夹"), systemImage: "folder", variant: .ghost, height: 26) { model.revealModelsFolder() }
+                    DSButton(title: L.t("更换目录…"), variant: .outline, height: 26) { model.pickModelsDirectory() }
+                    DSButton(title: L.t("重新扫描"), systemImage: "arrow.clockwise", variant: .outline, height: 26) { model.rescanModels() }
+                }
+                HStack(spacing: 6) {
+                    Image(systemName: "folder").font(.system(size: 11)).foregroundStyle(DS.mutedForeground)
+                    Text(model.modelsDirPath).font(.system(size: DS.textMeta, design: .monospaced)).foregroundStyle(DS.foreground)
+                        .lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    if ModelStore.shared.dir.path != ModelStore.shared.defaultDir.path {
+                        Button(L.t("恢复默认")) { model.resetModelsDirectory() }.buttonStyle(DSPressStyle())
+                            .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
+                    }
+                }
+                .padding(.horizontal, 8).frame(height: 30)
+                .background(DS.surfaceControlMuted)
+                .clipShape(RoundedRectangle(cornerRadius: DS.radiusMd))
+                .overlay(RoundedRectangle(cornerRadius: DS.radiusMd).strokeBorder(DS.border, lineWidth: 1))
+            }
+            .padding(14)
+            .background(DS.card).clipShape(RoundedRectangle(cornerRadius: DS.radiusXl))
+            .overlay(RoundedRectangle(cornerRadius: DS.radiusXl).strokeBorder(DS.border, lineWidth: 1))
+
+            // model rows
+            VStack(spacing: 0) {
+                modelRow(ModelCatalog.hasNER, required: true)
+                Divider().overlay(DS.borderLight)
+                modelRow(ModelCatalog.docLayout, required: false)
+                Divider().overlay(DS.borderLight)
+                modelRow(ModelCatalog.docLayoutData, required: false)
+            }
+            .background(DS.card).clipShape(RoundedRectangle(cornerRadius: DS.radiusXl))
+            .overlay(RoundedRectangle(cornerRadius: DS.radiusXl).strokeBorder(DS.border, lineWidth: 1))
+
+            Text(L.t("说明：文字识别（Apple Vision）与 3 个视觉模型（方向/签名/YOLOWorld）已内嵌在 App 中，无需下载。PP-DocLayoutV3 用于公章布局检测，缺失时自动降级为轮廓红章检测。"))
+                .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
+        }
+    }
+
+    @ViewBuilder
+    private func modelRow(_ spec: ModelSpec, required: Bool) -> some View {
+        let present = model.modelPresent[spec.id] ?? false
+        let downloading = model.modelDownloading.contains(spec.id)
+        let frac = model.modelDownloadState[spec.id] ?? 0
+        let status = model.modelDownloadStatus[spec.id] ?? ""
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(spec.displayName).font(.system(size: DS.textSmall, weight: .medium)).foregroundStyle(DS.foreground).lineLimit(1)
+                    DSPillLabel(required ? L.t("必需") : L.t("可选"), tone: required ? .blue : .neutral)
+                }
+                Text("\(spec.fileName) · \(ByteCountFormatter.string(fromByteCount: spec.sizeBytes, countStyle: .file))")
+                    .font(.system(size: DS.textMeta, design: .monospaced)).foregroundStyle(DS.mutedForeground).lineLimit(1)
+                if downloading {
+                    ProgressView(value: frac).frame(maxWidth: 260)
+                    if !status.isEmpty { Text(status).font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground) }
+                } else if !status.isEmpty && !present {
+                    Text(status).font(.system(size: DS.textMeta)).foregroundStyle(DS.destructive).lineLimit(1)
+                }
+            }
+            Spacer()
+            if present {
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(DS.sigOk)
+                    Text(L.t("已就绪")).font(.system(size: DS.text2xs)).foregroundStyle(DS.inkGreen)
+                }
+                DSButton(title: L.t("重新下载"), variant: .ghost, height: 26) { model.downloadModel(spec) }
+            } else if downloading {
+                DSButton(title: L.t("取消"), variant: .outline, height: 26) { model.cancelModelDownload(spec) }
+            } else {
+                DSButton(title: L.t("下载"), systemImage: "arrow.down.circle", variant: .primary, height: 26) { model.downloadModel(spec) }
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
     }
 
     // MARK: - Bid tab

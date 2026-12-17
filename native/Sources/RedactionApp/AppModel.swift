@@ -45,12 +45,13 @@ final class AppModel: ObservableObject {
         }
     }
     enum SettingsTab: String, CaseIterable {
-        case text, visual, bid
+        case text, visual, bid, models
         var label: String {
             switch self {
             case .text: return L.t("文本识别项设置")
             case .visual: return L.t("图像识别项设置")
             case .bid: return L.t("投标模式")
+            case .models: return L.t("模型管理")
             }
         }
     }
@@ -120,6 +121,13 @@ final class AppModel: ObservableObject {
     @Published var lang: L.Lang = .zh
     @Published var engineError: String = ""
     @Published var warmupDone: Bool = false
+    @Published var showModelSetup: Bool = false
+    @Published var modelDownloadState: [String: Double] = [:]   // spec id -> 0..1
+    @Published var modelDownloadStatus: [String: String] = [:]  // spec id -> text
+    @Published var modelDownloading: Set<String> = []
+    @Published var modelPresent: [String: Bool] = [:]
+    @Published var modelsDirPath: String = ModelStore.shared.dir.path
+    private var downloader: ModelDownloader?
 
     enum RecognitionTab: String, CaseIterable {
         case text, visual
@@ -174,6 +182,7 @@ final class AppModel: ObservableObject {
             switch tab {
             case "visual": settingsTab = .visual
             case "bid": settingsTab = .bid
+            case "models": settingsTab = .models
             default: settingsTab = .text
             }
         }
@@ -189,8 +198,136 @@ final class AppModel: ObservableObject {
         gpuTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshGPU() }
         }
+        // Model presence (Scheme B: weights live in Application Support or user-picked dir)
+        refreshModelStates()
+        if !nerModelPath.isEmpty == false || ProcessInfo.processInfo.environment["REDACTION_SHOW_MODEL_SETUP"] == "1" {
+            showModelSetup = true
+        }
         // Preload local engines in background so service dots are real and first run is fast
         Task { await warmup() }
+    }
+
+    // MARK: - Model management (Scheme B: download on first run / pick path)
+
+    /// Re-scan the catalog: which files exist (size match) and where the models dir is.
+    func refreshModelStates() {
+        let store = ModelStore.shared
+        var present: [String: Bool] = [:]
+        for spec in ModelCatalog.all {
+            present[spec.id] = store.isPresent(spec)
+        }
+        modelPresent = present
+        modelsDirPath = store.dir.path
+        resolveModelPaths()
+    }
+
+    /// True if all required models (HaS NER) are on disk.
+    var requiredModelsPresent: Bool {
+        ModelStore.shared.isPresent(ModelCatalog.hasNER)
+    }
+
+    /// Total download size for missing optional files, for display.
+    var missingOptionalModels: [ModelSpec] {
+        ModelCatalog.docLayoutFiles.filter { !ModelStore.shared.isPresent($0) }
+    }
+
+    /// Download one spec with progress; updates published state and re-resolves paths on finish.
+    func downloadModel(_ spec: ModelSpec, preferMirror: Bool = true) {
+        guard !modelDownloading.contains(spec.id) else { return }
+        modelDownloading.insert(spec.id)
+        modelDownloadState[spec.id] = 0
+        modelDownloadStatus[spec.id] = L.t("正在连接…")
+        let dl = downloader ?? ModelDownloader()
+        downloader = dl
+        dl.onProgress = { [weak self] p in
+            Task { @MainActor in
+                guard let self else { return }
+                self.modelDownloadState[p.specID] = p.fraction
+                let mb = Double(p.receivedBytes) / 1_048_576.0
+                let total = Double(p.totalBytes) / 1_048_576.0
+                self.modelDownloadStatus[p.specID] = String(format: "%.0f / %.0f MB", mb, total)
+            }
+        }
+        dl.start(spec: spec, store: .shared, preferMirror: preferMirror) { [weak self] result in
+            Task { @MainActor in
+                guard let self else { return }
+                self.modelDownloading.remove(spec.id)
+                switch result {
+                case .success:
+                    self.modelDownloadState[spec.id] = 1
+                    self.modelDownloadStatus[spec.id] = L.t("已完成")
+                    self.modelPresent[spec.id] = true
+                    self.resolveModelPaths()
+                    // If NER just arrived, load it now
+                    if spec.id == ModelCatalog.hasNER.id { Task { await self.warmup() } }
+                case .failure(let err):
+                    self.modelDownloadStatus[spec.id] = L.t("下载失败：") + err.localizedDescription
+                }
+            }
+        }
+    }
+
+    func cancelModelDownload(_ spec: ModelSpec) {
+        downloader?.cancel()
+        modelDownloading.remove(spec.id)
+        modelDownloadStatus[spec.id] = L.t("已取消")
+    }
+
+    /// Download all missing files (NER first, then DocLayout pair).
+    func downloadAllMissingModels() {
+        let missing = ModelCatalog.all.filter { !ModelStore.shared.isPresent($0) }
+        guard !missing.isEmpty else { showModelSetup = false; return }
+        downloadMissingSequentially(missing)
+    }
+
+    private func downloadMissingSequentially(_ queue: [ModelSpec]) {
+        guard let next = queue.first else { return }
+        downloadModel(next)
+        // poll completion via status (simple chained timer)
+        let deadline = Date().addingTimeInterval(3600)
+        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
+            Task { @MainActor in
+                guard let self else { timer.invalidate(); return }
+                if !self.modelDownloading.contains(next.id) {
+                    timer.invalidate()
+                    if self.modelPresent[next.id] == true || Date() > deadline {
+                        self.downloadMissingSequentially(Array(queue.dropFirst()))
+                    }
+                }
+            }
+        }
+    }
+
+    /// Let the user pick a directory that already contains the model files.
+    func pickModelsDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = L.t("选择模型目录")
+        if panel.runModal() == .OK, let url = panel.url {
+            ModelStore.shared.setCustomDir(url)
+            refreshModelStates()
+            if requiredModelsPresent { Task { await warmup() } }
+        }
+    }
+
+    func resetModelsDirectory() {
+        ModelStore.shared.setCustomDir(nil)
+        refreshModelStates()
+    }
+
+    /// Open the models folder in Finder (so the user can drop files manually).
+    func revealModelsFolder() {
+        let dir = ModelStore.shared.dir
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(dir)
+    }
+
+    /// Call after the user manually copies files into the models dir.
+    func rescanModels() {
+        refreshModelStates()
+        if requiredModelsPresent { Task { await warmup() } }
     }
 
     // MARK: - Appearance / language
@@ -259,6 +396,7 @@ final class AppModel: ObservableObject {
             visionLoaded = true
         } else {
             statusMessage = L.t("未找到 HaS 模型文件（可用 REDACTION_NER_MODEL 指定路径）")
+            if !requiredModelsPresent { showModelSetup = true }
         }
     }
 
@@ -710,12 +848,18 @@ final class AppModel: ObservableObject {
         let env = ProcessInfo.processInfo.environment
         let relNer = "backend/models/has/has_4.0_0.6B.Q8_0.gguf"
         let relSeal = "backend/models/vision/pp_doclayoutv3/PP-DocLayoutV3.onnx"
+        let store = ModelStore.shared
         var nerCandidates: [String] = [env["REDACTION_NER_MODEL"] ?? ""]
         var sealCandidates: [String] = [env["REDACTION_SEAL_MODEL"] ?? ""]
+        // 1) downloaded models (Application Support or user-picked dir); accepts catalog name + aliases
+        if let p = store.existingPath(for: ModelCatalog.hasNER) { nerCandidates.append(p.path) }
+        if let p = store.existingPath(for: ModelCatalog.docLayout) { sealCandidates.append(p.path) }
+        // 2) bundle (if built with --with-models)
         if let res = Bundle.main.resourceURL {
             nerCandidates.append(res.appendingPathComponent("models/has/has_4.0_0.6B.Q8_0.gguf").path)
             sealCandidates.append(res.appendingPathComponent("models/vision/pp_doclayoutv3/PP-DocLayoutV3.onnx").path)
         }
+        // 3) repo-relative (dev)
         for root in searchRoots() {
             nerCandidates.append(root.appendingPathComponent(relNer).path)
             sealCandidates.append(root.appendingPathComponent(relSeal).path)

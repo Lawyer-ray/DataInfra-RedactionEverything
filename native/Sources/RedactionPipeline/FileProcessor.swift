@@ -55,6 +55,8 @@ public final class NativeEngines: @unchecked Sendable {
         var ner: [String] = [env["REDACTION_NER_MODEL"] ?? ""]
         var seal: [String] = [env["REDACTION_SEAL_MODEL"] ?? ""]
         var visDir: [String] = [env["REDACTION_VISION_MODELS"] ?? ""]
+        if let p = ModelStore.shared.existingPath(for: ModelCatalog.hasNER) { ner.append(p.path) }
+        if let p = ModelStore.shared.existingPath(for: ModelCatalog.docLayout) { seal.append(p.path) }
         if let res = Bundle.main.resourceURL {
             ner.append(res.appendingPathComponent("models/has/has_4.0_0.6B.Q8_0.gguf").path)
             seal.append(res.appendingPathComponent("models/vision/pp_doclayoutv3/PP-DocLayoutV3.onnx").path)
