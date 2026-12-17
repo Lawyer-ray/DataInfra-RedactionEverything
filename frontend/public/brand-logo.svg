@@ -1,6 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="brand logo">
-  <rect width="48" height="48" rx="12" fill="#10a37f"/>
-  <path d="M24 8.5l11.5 4.2v9.1c0 7.8-4.9 13.5-11.5 15.7-6.6-2.2-11.5-7.9-11.5-15.7v-9.1L24 8.5z" fill="#ffffff" opacity="0.94"/>
-  <circle cx="24" cy="21.5" r="4.2" fill="#10a37f"/>
-  <rect x="21.4" y="25.2" width="5.2" height="7.6" rx="2.6" fill="#10a37f"/>
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f0f0f4"/>
+    </linearGradient>
+  </defs>
+  <rect x="4.6875" y="4.6875" width="38.625" height="38.625" rx="8.72" fill="url(#paper)" stroke="#09090b" stroke-opacity="0.06" stroke-width="0.15"/>
+  <rect x="13.3125" y="14.53125" width="14.0625" height="5.25" rx="1.125" fill="#09090b"/>
+  <rect x="28.6875" y="14.53125" width="6" height="5.25" rx="1.125" fill="#e4e4e7"/>
+  <rect x="13.3125" y="21.375" width="6.375" height="5.25" rx="1.125" fill="#e4e4e7"/>
+  <rect x="21" y="21.375" width="13.6875" height="5.25" rx="1.125" fill="#09090b"/>
+  <rect x="13.3125" y="28.21875" width="15.5625" height="5.25" rx="1.125" fill="#09090b"/>
+  <rect x="30.1875" y="28.21875" width="4.5" height="5.25" rx="1.125" fill="#e4e4e7"/>
 </svg>

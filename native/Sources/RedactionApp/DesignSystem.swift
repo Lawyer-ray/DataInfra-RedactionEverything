@@ -163,22 +163,40 @@ extension Color {
 }
 
 
-/// Simple brand mark — green rounded square + white shield (mirrors frontend/public/brand-logo.svg).
-/// Used in the sidebar brand header and as the app icon source.
+/// Simple brand mark — white paper squircle + black/gray redaction blocks (matches the
+/// App icon V1 and frontend/public/brand-logo.svg). Used in the sidebar brand header.
 struct BrandMark: View {
     var body: some View {
         GeometryReader { g in
             let s = min(g.size.width, g.size.height)
-            ZStack {
-                RoundedRectangle(cornerRadius: s * 0.25, style: .continuous)
-                    .fill(Color(hex: 0x10A37F))
-                Image(systemName: "lock.shield.fill")
-                    .font(.system(size: s * 0.56, weight: .semibold))
-                    .foregroundStyle(.white)
+            let u = s / 32.0
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: u * 5.8125, style: .continuous)
+                    .fill(Color.dyn(light: 0xFFFFFF, dark: 0xF4F4F5))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: u * 5.8125, style: .continuous)
+                            .strokeBorder(DS.border, lineWidth: max(1, u * 0.12))
+                    )
+                    .frame(width: s * 0.805, height: s * 0.805)
+                    .offset(x: u * 3.125, y: u * 3.125)
+
+                // rows of redaction blocks (light: ink=black, paper=white; dark: inverted)
+                block(u: u, x: 8.875, y: 9.6875, w: 9.375, h: 3.5, ink: true)
+                block(u: u, x: 19.125, y: 9.6875, w: 4, h: 3.5, ink: false)
+                block(u: u, x: 8.875, y: 14.25, w: 4.25, h: 3.5, ink: false)
+                block(u: u, x: 14, y: 14.25, w: 9.125, h: 3.5, ink: true)
+                block(u: u, x: 8.875, y: 18.8125, w: 10.375, h: 3.5, ink: true)
+                block(u: u, x: 20.125, y: 18.8125, w: 3, h: 3.5, ink: false)
             }
-            .frame(width: s, height: s)
         }
         .aspectRatio(1, contentMode: .fit)
+    }
+
+    private func block(u: CGFloat, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, ink: Bool) -> some View {
+        RoundedRectangle(cornerRadius: u * 0.75, style: .continuous)
+            .fill(ink ? Color.dyn(light: 0x09090B, dark: 0x09090B) : Color.dyn(light: 0xE4E4E7, dark: 0xD4D4D8))
+            .frame(width: u * w, height: u * h)
+            .offset(x: u * x, y: u * y)
     }
 }
 
