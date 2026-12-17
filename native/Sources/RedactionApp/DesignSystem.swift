@@ -1,91 +1,91 @@
 import SwiftUI
+import AppKit
 
-/// Design tokens ported from frontend/src/index.css (shadcn/ui × Linear, light theme).
-/// Tailwind's rem is 16px → token values in px as CSS computes them with html 14px:
-/// e.g. text-xs = 0.75rem = 10.5px? No: Tailwind sizes are relative to root 14px →
-/// text-xs 10.5px, text-sm 12.25px, text-base 14px. We use the measured CSS pixels.
+/// Design tokens ported from frontend/src/index.css (shadcn/ui × Linear).
+/// Colors are dynamic (NSColor appearance provider) so the whole UI follows the
+/// SwiftUI colour scheme (light / dark) without rebuilding every view.
 enum DS {
-    // ── Core Brand & Surface (from index.css :root) ──
-    static let brand = Color(hex: 0x18181B)
-    static let shellBg = Color(hex: 0xF5F5F6)
-    static let background = Color(hex: 0xFFFFFF)
-    static let backgroundSecondary = Color(hex: 0xFAFAFA)
-    static let backgroundTertiary = Color(hex: 0xF4F4F5)
-    static let foreground = Color(hex: 0x09090B)
-    static let foregroundSecondary = Color(hex: 0x3F3F46)
-    static let foregroundMuted = Color(hex: 0x71717A)
-    static let foregroundSubtle = Color(hex: 0xA1A1AA)
+    // ── Core Brand & Surface (index.css :root / :root[data-theme='dark']) ──
+    static let brand = Color.dyn(light: 0x18181B, dark: 0xFAFAFA)
+    static let shellBg = Color.dyn(light: 0xF5F5F6, dark: 0x070709)
+    static let background = Color.dyn(light: 0xFFFFFF, dark: 0x0C0C0F)
+    static let backgroundSecondary = Color.dyn(light: 0xFAFAFA, dark: 0x111114)
+    static let backgroundTertiary = Color.dyn(light: 0xF4F4F5, dark: 0x18181C)
+    static let foreground = Color.dyn(light: 0x09090B, dark: 0xF4F4F5)
+    static let foregroundSecondary = Color.dyn(light: 0x3F3F46, dark: 0xA1A1AA)
+    static let foregroundMuted = Color.dyn(light: 0x71717A, dark: 0x71717A)
+    static let foregroundSubtle = Color.dyn(light: 0xA1A1AA, dark: 0x52525B)
 
-    static let primary = Color(hex: 0x18181B)
-    static let primaryForeground = Color(hex: 0xFAFAFA)
-    static let secondary = Color(hex: 0xF4F4F5)
-    static let secondaryForeground = Color(hex: 0x18181B)
-    static let muted = Color(hex: 0xF4F4F5)
-    static let mutedForeground = Color(hex: 0x71717A)
-    static let accent = Color(hex: 0xF4F4F5)
-    static let accentForeground = Color(hex: 0x09090B)
+    static let primary = Color.dyn(light: 0x18181B, dark: 0xFAFAFA)
+    static let primaryForeground = Color.dyn(light: 0xFAFAFA, dark: 0x09090B)
+    static let secondary = Color.dyn(light: 0xF4F4F5, dark: 0x18181C)
+    static let secondaryForeground = Color.dyn(light: 0x18181B, dark: 0xF4F4F5)
+    static let muted = Color.dyn(light: 0xF4F4F5, dark: 0x18181C)
+    static let mutedForeground = Color.dyn(light: 0x71717A, dark: 0xA1A1AA)
+    static let accent = Color.dyn(light: 0xF4F4F5, dark: 0x27272A)
+    static let accentForeground = Color.dyn(light: 0x09090B, dark: 0xFAFAFA)
 
-    static let destructive = Color(hex: 0xDC2626)
-    static let card = Color(hex: 0xFFFFFF)
-    static let panel = Color(hex: 0xFFFFFF)
-    static let surfaceControl = Color(hex: 0xFFFFFF)
-    static let surfaceControlMuted = Color(hex: 0xFAFAFA)
-    static let surfaceCanvas = Color(hex: 0xF4F4F5)
+    static let destructive = Color.dyn(light: 0xDC2626, dark: 0xEF4444)
+    static let card = Color.dyn(light: 0xFFFFFF, dark: 0x0C0C0F)
+    static let panel = Color.dyn(light: 0xFFFFFF, dark: 0x0C0C0F)
+    static let surfaceControl = Color.dyn(light: 0xFFFFFF, dark: 0x111114)
+    static let surfaceControlMuted = Color.dyn(light: 0xFAFAFA, dark: 0x141418)
+    static let surfaceCanvas = Color.dyn(light: 0xF4F4F5, dark: 0x09090B)
 
-    // ── Hairline Borders (alpha-based!) ──
-    static let border = Color(hex: 0x09090B).opacity(0.09)
-    static let borderStrong = Color(hex: 0x09090B).opacity(0.15)
-    static let borderLight = Color(hex: 0x09090B).opacity(0.05)
-    static let input = Color(hex: 0x09090B).opacity(0.13)
-    static let ring = Color(hex: 0x09090B).opacity(0.22)
+    // ── Hairline Borders (alpha-based, ink flips in dark mode) ──
+    static let border = Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.09, darkA: 0.09)
+    static let borderStrong = Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.15, darkA: 0.16)
+    static let borderLight = Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.05, darkA: 0.05)
+    static let input = Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.13, darkA: 0.14)
+    static let ring = Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.22, darkA: 0.25)
 
-    // ── Sidebar shell (light) ──
-    static let sidebarBg = Color(hex: 0xF5F5F6)
-    static let sidebarForeground = Color(hex: 0x3F3F46)
-    static let sidebarForegroundStrong = Color(hex: 0x09090B)
-    static let sidebarPrimary = Color(hex: 0x09090B).opacity(0.075)
-    static let sidebarAccent = Color(hex: 0x09090B).opacity(0.05)
-    static let sidebarBorder = Color(hex: 0x09090B).opacity(0.08)
+    // ── Sidebar shell ──
+    static let sidebarBg = Color.dyn(light: 0xF5F5F6, dark: 0x070709)
+    static let sidebarForeground = Color.dyn(light: 0x3F3F46, dark: 0xA1A1AA)
+    static let sidebarForegroundStrong = Color.dyn(light: 0x09090B, dark: 0xFAFAFA)
+    static let sidebarPrimary = Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.075, darkA: 0.09)
+    static let sidebarAccent = Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.05, darkA: 0.06)
+    static let sidebarBorder = Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.08, darkA: 0.08)
 
-    // ── Signal & semantic (restrained) ──
-    static let sigOk = Color(hex: 0x10B981)
-    static let sigWarn = Color(hex: 0xD97706)
-    static let sigErr = Color(hex: 0xDC2626)
-    static let sigIdle = Color(hex: 0x71717A)
-    static let sigBlue = Color(hex: 0x2563EB)
-    static let sigYellow = Color(hex: 0xD97706)
-    static let inkGreen = Color(hex: 0x047857)
-    static let zinc300 = Color(hex: 0xD4D4D8)
-    static let statusBlueBg = Color(hex: 0xEFF6FF)
-    static let statusPurple = Color(hex: 0x7C3AED)
-    static let statusPurpleBg = Color(hex: 0xF3E8FF)
-    static let inkBlue = Color(hex: 0x1D4ED8)
-    static let inkPurple = Color(hex: 0x6D28D9)
+    // ── Signal & semantic ──
+    static let sigOk = Color.dyn(light: 0x10B981, dark: 0x34D399)
+    static let sigWarn = Color.dyn(light: 0xD97706, dark: 0xF59E0B)
+    static let sigErr = Color.dyn(light: 0xDC2626, dark: 0xF87171)
+    static let sigIdle = Color.dyn(light: 0x71717A, dark: 0x71717A)
+    static let sigBlue = Color.dyn(light: 0x2563EB, dark: 0x60A5FA)
+    static let sigYellow = Color.dyn(light: 0xD97706, dark: 0xF59E0B)
+    static let inkGreen = Color.dyn(light: 0x047857, dark: 0x6EE7B7)
+    static let zinc300 = Color.dyn(light: 0xD4D4D8, dark: 0x52525B)
+    static let statusBlueBg = Color.dyn(light: 0xEFF6FF, dark: 0x172554)
+    static let statusPurple = Color.dyn(light: 0x7C3AED, dark: 0xA78BFA)
+    static let statusPurpleBg = Color.dyn(light: 0xF3E8FF, dark: 0x2E1065)
+    static let inkBlue = Color.dyn(light: 0x1D4ED8, dark: 0x93C5FD)
+    static let inkPurple = Color.dyn(light: 0x6D28D9, dark: 0xC4B5FD)
 
-    static let successSurface = Color(hex: 0x10B981).opacity(0.08)
-    static let successBorder = Color(hex: 0x10B981).opacity(0.22)
-    static let successForeground = Color(hex: 0x047857)
-    static let warningSurface = Color(hex: 0xD97706).opacity(0.08)
-    static let warningBorder = Color(hex: 0xD97706).opacity(0.22)
-    static let warningForeground = Color(hex: 0xB45309)
-    static let errorSurface = Color(hex: 0xDC2626).opacity(0.08)
-    static let errorBorder = Color(hex: 0xDC2626).opacity(0.2)
-    static let errorForeground = Color(hex: 0xB91C1C)
+    static let successSurface = Color.dyn(light: 0x10B981, dark: 0x34D399, lightA: 0.08, darkA: 0.12)
+    static let successBorder = Color.dyn(light: 0x10B981, dark: 0x34D399, lightA: 0.22, darkA: 0.24)
+    static let successForeground = Color.dyn(light: 0x047857, dark: 0x6EE7B7)
+    static let warningSurface = Color.dyn(light: 0xD97706, dark: 0xF59E0B, lightA: 0.08, darkA: 0.12)
+    static let warningBorder = Color.dyn(light: 0xD97706, dark: 0xF59E0B, lightA: 0.22, darkA: 0.25)
+    static let warningForeground = Color.dyn(light: 0xB45309, dark: 0xFCD34D)
+    static let errorSurface = Color.dyn(light: 0xDC2626, dark: 0xF87171, lightA: 0.08, darkA: 0.12)
+    static let errorBorder = Color.dyn(light: 0xDC2626, dark: 0xF87171, lightA: 0.2, darkA: 0.25)
+    static let errorForeground = Color.dyn(light: 0xB91C1C, dark: 0xFCA5A5)
 
     // ── Selection / highlight tokens ──
-    static let spanBg = Color(hex: 0x09090B).opacity(0.05)
-    static let spanLine = Color(hex: 0x09090B).opacity(0.34)
-    static let spanHoverBg = Color(hex: 0x09090B).opacity(0.09)
-    static let redactedInk = Color(hex: 0x09090B)
+    static let spanBg = Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.05, darkA: 0.08)
+    static let spanLine = Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.34, darkA: 0.36)
+    static let spanHoverBg = Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.09, darkA: 0.14)
+    static let redactedInk = Color.dyn(light: 0x09090B, dark: 0xF4F4F5)
 
-    static let selectionRegexAccent = Color(hex: 0x52525B)
-    static let selectionRegexSurface = Color(hex: 0x09090B).opacity(0.055)
-    static let selectionSemanticAccent = Color(hex: 0x18181B)
-    static let selectionSemanticSurface = Color(hex: 0x09090B).opacity(0.065)
-    static let selectionVisualAccent = Color(hex: 0x3F3F46)
-    static let selectionVisualSurface = Color(hex: 0x09090B).opacity(0.06)
+    static let selectionRegexAccent = Color.dyn(light: 0x52525B, dark: 0xA1A1AA)
+    static let selectionRegexSurface = Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.055, darkA: 0.08)
+    static let selectionSemanticAccent = Color.dyn(light: 0x18181B, dark: 0xFAFAFA)
+    static let selectionSemanticSurface = Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.065, darkA: 0.09)
+    static let selectionVisualAccent = Color.dyn(light: 0x3F3F46, dark: 0xD4D4D8)
+    static let selectionVisualSurface = Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.06, darkA: 0.085)
 
-    // ── Radii: shadcn 6/8/10/12/14 ──
+    // ── Radii ──
     static let radiusSm: CGFloat = 6
     static let radiusMd: CGFloat = 8
     static let radiusLg: CGFloat = 10
@@ -93,42 +93,48 @@ enum DS {
     static let radius2xl: CGFloat = 14
     static let radiusPill: CGFloat = 999
 
-    // ── Typography (px at html 14px root) ──
-    static let textMicro: CGFloat = 10      // text-[10px]
-    static let text2xs: CGFloat = 10.5      // text-xs @14px root = 10.5
-    static let textMeta: CGFloat = 11       // text-[11px]
-    static let textSm: CGFloat = 12         // text-[12px]
-    static let textSmall: CGFloat = 12.25   // text-sm @14px root
-    static let textBody: CGFloat = 14       // text-base
-    static let text13: CGFloat = 13         // text-[13px]
-    static let text135: CGFloat = 13.5      // text-[13.5px]
+    // ── Typography ──
+    static let textMicro: CGFloat = 10
+    static let text2xs: CGFloat = 10.5
+    static let textMeta: CGFloat = 11
+    static let textSm: CGFloat = 12
+    static let textSmall: CGFloat = 12.25
+    static let textBody: CGFloat = 14
+    static let text13: CGFloat = 13
+    static let text135: CGFloat = 13.5
     static let textLead: CGFloat = 15
     static let textTitle: CGFloat = 18
-    static let text21: CGFloat = 21         // h1 in playground
+    static let text21: CGFloat = 21
     static let textDisplay: CGFloat = 22
 
-    // ── Entity selection palette (light theme selection palette: monochrome-ish + accents) ──
     struct Seg { let fg: Color; let bg: Color; let ring: Color }
-    // Selection palette per source: regex gray, semantic near-black, visual slate.
     static func mark(for source: String?) -> (fg: Color, bg: Color, line: Color) {
         switch source ?? "has" {
         case "regex":
-            return (Color(hex: 0x52525B), Color(hex: 0x09090B).opacity(0.035), Color(hex: 0x09090B).opacity(0.28))
+            return (Color.dyn(light: 0x52525B, dark: 0xA1A1AA),
+                    Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.035, darkA: 0.05),
+                    Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.28, darkA: 0.3))
         case "visual":
-            return (Color(hex: 0x3F3F46), Color(hex: 0x09090B).opacity(0.04), Color(hex: 0x09090B).opacity(0.32))
+            return (Color.dyn(light: 0x3F3F46, dark: 0xD4D4D8),
+                    Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.04, darkA: 0.05),
+                    Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.32, darkA: 0.34))
         default:
-            return (Color(hex: 0x18181B), Color(hex: 0x09090B).opacity(0.04), Color(hex: 0x09090B).opacity(0.36))
+            return (Color.dyn(light: 0x18181B, dark: 0xFAFAFA),
+                    Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.04, darkA: 0.06),
+                    Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.36, darkA: 0.38))
         }
     }
 
-    // ── Entity type colors for the entity-badge list (shadcn Badge secondary/outline) ──
-    // The real frontend uses neutral badges (secondary + outline), not per-type rainbow.
     static func segment(for type: String) -> Seg {
         switch type {
         case "visual", "official_seal", "signature":
-            return Seg(fg: Color(hex: 0x3F3F46), bg: Color(hex: 0x09090B).opacity(0.06), ring: Color(hex: 0x09090B).opacity(0.3))
+            return Seg(fg: Color.dyn(light: 0x3F3F46, dark: 0xD4D4D8),
+                       bg: Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.06, darkA: 0.085),
+                       ring: Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.3, darkA: 0.32))
         default:
-            return Seg(fg: Color(hex: 0x18181B), bg: Color(hex: 0x09090B).opacity(0.055), ring: Color(hex: 0x09090B).opacity(0.34))
+            return Seg(fg: Color.dyn(light: 0x18181B, dark: 0xFAFAFA),
+                       bg: Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.055, darkA: 0.09),
+                       ring: Color.dyn(light: 0x09090B, dark: 0xFFFFFF, lightA: 0.34, darkA: 0.36))
         }
     }
 }
@@ -141,17 +147,40 @@ extension Color {
                   blue: Double(hex & 0xFF) / 255.0,
                   opacity: 1)
     }
+
+    /// Appearance-aware colour (resolves light/dark from the effective NSAppearance).
+    static func dyn(light: Int, dark: Int, lightA: Double = 1, darkA: Double = 1) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let hex = isDark ? dark : light
+            let a = isDark ? darkA : lightA
+            return NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255.0,
+                           green: CGFloat((hex >> 8) & 0xFF) / 255.0,
+                           blue: CGFloat(hex & 0xFF) / 255.0,
+                           alpha: CGFloat(a))
+        })
+    }
 }
 
-// MARK: - Shared components (shadcn/ui look: h-7/8/9 buttons, rounded-md, subtle borders, dark primary)
+// MARK: - Shared components
+
+/// Tactile press feedback (subtle opacity/scale) — makes plain-styled buttons feel native.
+struct DSPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.72 : 1)
+            .scaleEffect(configuration.isPressed ? 0.985 : 1)
+            .animation(.easeOut(duration: 0.09), value: configuration.isPressed)
+    }
+}
 
 struct DSButton: View {
     enum Variant { case primary, outline, secondary, ghost, destructive }
     let title: String
     var systemImage: String? = nil
     var variant: Variant = .outline
-    var height: CGFloat = 28          // h-7
-    var fontSize: CGFloat = DS.text2xs // text-xs
+    var height: CGFloat = 28
+    var fontSize: CGFloat = DS.text2xs
     var expand: Bool = false
     var action: () -> Void
     @Environment(\.isEnabled) private var enabled
@@ -162,7 +191,7 @@ struct DSButton: View {
                 if let systemImage {
                     Image(systemName: systemImage).font(.system(size: fontSize - 1, weight: .medium))
                 }
-                Text(title).font(.system(size: fontSize, weight: weight)).lineLimit(1)
+                Text(title).font(.system(size: fontSize, weight: .medium)).lineLimit(1)
             }
             .foregroundStyle(fg)
             .padding(.horizontal, padH)
@@ -176,23 +205,16 @@ struct DSButton: View {
             )
             .opacity(enabled ? 1 : 0.45)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DSPressStyle())
         .disabled(!enabled)
     }
 
-    private var weight: Font.Weight {
-        switch variant {
-        case .primary: return .medium
-        case .ghost: return .medium
-        default: return .medium
-        }
-    }
     private var fg: Color {
         switch variant {
         case .primary: return DS.primaryForeground
         case .outline, .secondary: return DS.foreground
         case .ghost: return DS.mutedForeground
-        case .destructive: return DS.destructive
+        case .destructive: return DS.primaryForeground
         }
     }
     private var bg: Color {
@@ -213,7 +235,6 @@ struct DSButton: View {
     }
 }
 
-/// Icon-only ghost button (h-7 w-7 rounded-md).
 struct DSIconButton: View {
     let systemImage: String
     var size: CGFloat = 28
@@ -224,13 +245,13 @@ struct DSIconButton: View {
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(DS.mutedForeground)
                 .frame(width: size, height: size)
+                .contentShape(RoundedRectangle(cornerRadius: DS.radiusMd))
                 .clipShape(RoundedRectangle(cornerRadius: DS.radiusMd))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DSPressStyle())
     }
 }
 
-/// Sidebar nav item: h-[30px] rounded-md px-2 text-[12.5px], active bg=sidebarPrimary.
 struct DSNavItem: View {
     let icon: String
     let label: String
@@ -252,11 +273,10 @@ struct DSNavItem: View {
             .background(active ? DS.sidebarPrimary : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 6))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DSPressStyle())
     }
 }
 
-/// Badge (shadcn): secondary (bg=f4f4f5, text=18181b) / outline (border, transparent).
 struct DSBadge: View {
     enum Kind { case secondary, outline, primary }
     let text: String
@@ -276,7 +296,6 @@ struct DSBadge: View {
     }
 }
 
-/// Status pill (`.pill`): only 6 tones, dot optional.
 struct DSPill: View {
     enum Tone { case green, yellow, red, blue, purple, neutral }
     let text: String
@@ -331,7 +350,6 @@ struct DSPill: View {
     }
 }
 
-/// shadcn Switch: w-8 h-[18px], thumb 14px, checked bg=primary.
 struct DSSwitch: View {
     @Binding var isOn: Bool
     var body: some View {
@@ -341,18 +359,17 @@ struct DSSwitch: View {
             ZStack(alignment: isOn ? .trailing : .leading) {
                 Capsule().fill(isOn ? DS.primary : DS.input)
                     .frame(width: 32, height: 18)
-                Circle().fill(Color.white)
+                Circle().fill(DS.background)
                     .frame(width: 14, height: 14)
                     .padding(2)
                     .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
             }
             .animation(.easeInOut(duration: 0.15), value: isOn)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DSPressStyle())
     }
 }
 
-/// shadcn Checkbox: 16px, checked bg=primary with checkmark.
 struct DSCheckbox: View {
     let isOn: Bool
     var action: () -> Void
@@ -371,12 +388,12 @@ struct DSCheckbox: View {
                         .foregroundStyle(DS.primaryForeground)
                 }
             }
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DSPressStyle())
     }
 }
 
-/// Segmented control (replacement mode): bg=secondary rounded-lg p-0.5; selected = bg-background shadow-xs.
 struct DSSegmented<T: Hashable>: View {
     let options: [(value: T, label: String)]
     @Binding var selection: T
@@ -396,7 +413,7 @@ struct DSSegmented<T: Hashable>: View {
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .shadow(color: sel ? .black.opacity(0.05) : .clear, radius: 1, y: 1)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DSPressStyle())
             }
         }
         .padding(2)
@@ -405,10 +422,9 @@ struct DSSegmented<T: Hashable>: View {
     }
 }
 
-/// Search field in header (h-7 w-48 rounded-md border border-border bg-secondary/60 text-xs).
 struct DSSearchField: View {
     @Binding var text: String
-    var placeholder: String = "命令或页面…"
+    var placeholder: String = L.t("命令或页面…")
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(DS.mutedForeground)
@@ -432,7 +448,6 @@ struct DSSearchField: View {
     }
 }
 
-/// Small type badge used in entity rows: secondary badge with entity type name.
 struct TypeBadge: View {
     let type: String
     let label: String
@@ -446,4 +461,3 @@ struct TypeBadge: View {
             .clipShape(RoundedRectangle(cornerRadius: DS.radiusSm))
     }
 }
-

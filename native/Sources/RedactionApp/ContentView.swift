@@ -14,8 +14,11 @@ struct ContentView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            SidebarView()
-                .frame(width: 248)
+            if !model.sidebarCollapsed {
+                SidebarView()
+                    .frame(width: 248)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
             Divider().overlay(DS.border)
             VStack(spacing: 0) {
                 AppHeaderView()
@@ -25,7 +28,7 @@ struct ContentView: View {
             .background(DS.background)
         }
         .background(DS.shellBg)
-        .preferredColorScheme(.light)
+        .animation(.easeInOut(duration: 0.18), value: model.sidebarCollapsed)
     }
 
     @ViewBuilder
@@ -73,20 +76,22 @@ struct SidebarView: View {
         }
     }
 
-    private let workflow: [(icon: String, label: String, key: String)] = [
-        ("house", "开始", "start"),
-        ("play.circle", "处理单个文件", "single"),
-        ("square.stack", "批量处理", "batch"),
-        ("cylinder.split.1x2", "库表处理", "structured"),
-        ("checklist", "任务中心", "jobs"),
-        ("clock", "处理结果", "history"),
-    ]
+    private var workflow: [(icon: String, label: String, key: String)] {
+        [
+            ("house", L.t("开始"), "start"),
+            ("play.circle", L.t("处理单个文件"), "single"),
+            ("square.stack", L.t("批量处理"), "batch"),
+            ("cylinder.split.1x2", L.t("库表处理"), "structured"),
+            ("checklist", L.t("任务中心"), "jobs"),
+            ("clock", L.t("处理结果"), "history"),
+        ]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Brand header
             HStack {
-                Text("非结构化数据处理中台")
+                Text(L.t("非结构化数据处理中台"))
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(DS.sidebarForegroundStrong)
                     .lineLimit(1)
@@ -98,11 +103,11 @@ struct SidebarView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    sideGroup("处理流程") {
+                    sideGroup(L.t("处理流程")) {
                         ForEach(workflow, id: \.key) { item in
                             DSNavItem(icon: item.icon, label: item.label, active: activeKey == item.key) {
                                 switch item.key {
-                                case "single": model.page = .single
+                                case "single": model.goSingle()
                                 case "batch": model.page = .batch
                                 case "structured": model.page = .structured
                                 case "history": model.page = .history
@@ -114,7 +119,7 @@ struct SidebarView: View {
                         }
                     }
                     if !model.recentFiles.isEmpty {
-                        sideGroup("最近文稿") {
+                        sideGroup(L.t("最近文稿")) {
                             ForEach(model.recentFiles) { file in
                                 HStack(spacing: 8) {
                                     Circle()
@@ -131,9 +136,9 @@ struct SidebarView: View {
                             }
                         }
                     }
-                    sideGroup("配置") {
-                        DSNavItem(icon: "slider.horizontal.3", label: "识别项设置", active: activeKey == "settings") { model.page = .settings }
-                        DSNavItem(icon: "list.bullet.rectangle", label: "配置清单设置", active: activeKey == "preset") { model.page = .settingsPreset }
+                    sideGroup(L.t("配置")) {
+                        DSNavItem(icon: "slider.horizontal.3", label: L.t("识别项设置"), active: activeKey == "settings") { model.page = .settings }
+                        DSNavItem(icon: "list.bullet.rectangle", label: L.t("配置清单设置"), active: activeKey == "preset") { model.page = .settingsPreset }
                     }
                 }
                 .padding(.horizontal, 8)
@@ -142,12 +147,12 @@ struct SidebarView: View {
 
             Spacer(minLength: 0)
 
-            // Service status footer — mirrors sidebar bottom (文字识别服务/文本语义服务/视觉特征服务/GPU)
+            // Service status footer — real in-process services (不可用显示检查中/离线)
             VStack(alignment: .leading, spacing: 4) {
-                serviceRow("文字识别服务", value: "GPU", online: true)
-                serviceRow("文本语义服务", value: model.nerLoaded ? "GPU" : "—", online: model.nerLoaded)
-                serviceRow("视觉特征服务", value: "GPU", online: !model.sealModelPath.isEmpty)
-                serviceRow("GPU", value: "1.0/16.0 GB", online: true)
+                serviceRow(L.t("文字识别服务"), value: model.ocrReady ? "GPU" : "—", online: model.ocrReady)
+                serviceRow(L.t("文本语义服务"), value: model.nerLoaded ? "GPU" : (model.warmupDone ? "—" : L.t("加载中")), online: model.nerLoaded)
+                serviceRow(L.t("视觉特征服务"), value: model.visionLoaded ? "GPU" : (model.warmupDone ? "—" : L.t("加载中")), online: model.visionLoaded)
+                serviceRow("GPU", value: model.gpuTotalGB > 0 ? String(format: "%.1f/%.1f GB", model.gpuUsedGB, model.gpuTotalGB) : "—", online: model.gpuTotalGB > 0)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -186,27 +191,36 @@ struct AppHeaderView: View {
 
     private var pageTitle: String {
         switch model.page {
-        case .start: return "开始"
-        case .single: return "处理单个文件"
-        case .batch: return "批量处理"
-        case .structured: return "库表处理"
-        case .jobs: return "任务中心"
-        case .history: return "处理结果"
-        case .settings: return "识别项设置"
-        case .settingsPreset: return "配置清单设置"
+        case .start: return L.t("开始")
+        case .single: return L.t("处理单个文件")
+        case .batch: return L.t("批量处理")
+        case .structured: return L.t("库表处理")
+        case .jobs: return L.t("任务中心")
+        case .history: return L.t("处理结果")
+        case .settings: return L.t("识别项设置")
+        case .settingsPreset: return L.t("配置清单设置")
         }
     }
 
+    private var allOnline: Bool { model.nerLoaded && model.visionLoaded && model.ocrReady }
+
     var body: some View {
         HStack(spacing: 10) {
-            // sidebar trigger glyph
-            Image(systemName: "sidebar.left")
-                .font(.system(size: 12))
-                .foregroundStyle(DS.mutedForeground)
+            // sidebar trigger (collapsible, mirrors SidebarTrigger)
+            Button { model.toggleSidebar() } label: {
+                Image(systemName: "sidebar.left")
+                    .font(.system(size: 12))
+                    .foregroundStyle(DS.mutedForeground)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(DSPressStyle())
+            .help(L.t("收起侧边栏"))
+            .accessibilityIdentifier("sidebar-toggle")
             Rectangle().fill(DS.border).frame(width: 1, height: 14)
             // breadcrumb
             HStack(spacing: 6) {
-                Text(model.page == .settings ? "配置" : "处理流程").font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground)
+                Text(model.page == .settings ? L.t("配置") : L.t("处理流程")).font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground)
                 Text("/").font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground.opacity(0.5))
                 Text(pageTitle).font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.foreground)
             }
@@ -217,17 +231,22 @@ struct AppHeaderView: View {
                     model.page = .single
                     model.query = model.headerSearchQuery
                 }
-            // health dot
-            Circle().fill(DS.sigOk).frame(width: 6, height: 6)
-            Button { model.page = .settings } label: { headerGhost("moon") }
-                .buttonStyle(.plain)
-            Button { model.page = .settings } label: { headerGhost("globe", text: "切换英文") }
-                .buttonStyle(.plain)
+            // health dot (real)
+            Circle().fill(allOnline ? DS.sigOk : (model.warmupDone ? DS.sigWarn : DS.sigIdle))
+                .frame(width: 6, height: 6)
+                .help(allOnline ? L.t("流程可用") : L.t("服务加载中"))
+            Button { model.toggleTheme() } label: { headerGhost(model.themeDark ? "sun.max" : "moon") }
+                .buttonStyle(DSPressStyle())
+                .help(model.themeDark ? L.t("浅色模式") : L.t("暗夜模式"))
+                .accessibilityIdentifier("theme-toggle")
+            Button { model.toggleLanguage() } label: { headerGhost("globe", text: model.lang == .zh ? L.t("切换英文") : L.t("中文")) }
+                .buttonStyle(DSPressStyle())
+                .accessibilityIdentifier("lang-toggle")
             Rectangle().fill(DS.border).frame(width: 1, height: 14)
-            Button { model.showPasswordSheet = true } label: { headerGhost("key", text: "修改密码") }
-                .buttonStyle(.plain)
-            Button { model.page = .start } label: { headerGhost("rectangle.portrait.and.arrow.right", text: "退出登录") }
-                .buttonStyle(.plain)
+            Button { model.showPasswordSheet = true } label: { headerGhost("key", text: L.t("修改密码")) }
+                .buttonStyle(DSPressStyle())
+            Button { model.page = .start } label: { headerGhost("rectangle.portrait.and.arrow.right", text: L.t("退出登录")) }
+                .buttonStyle(DSPressStyle())
         }
         .padding(.horizontal, 14)
         .frame(height: 48)
@@ -255,11 +274,11 @@ struct UploadStageView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("处理单个文件")
+                    Text(L.t("处理单个文件"))
                         .font(.system(size: 21, weight: .semibold))
                         .foregroundStyle(DS.foreground)
                         .tracking(-0.5)
-                    Text("先跑一个文件，确认配置清单和效果")
+                    Text(L.t("先跑一个文件，确认配置清单和效果"))
                         .font(.system(size: DS.text13))
                         .foregroundStyle(DS.mutedForeground)
                 }
@@ -277,13 +296,13 @@ struct UploadStageView: View {
                                 .font(.system(size: 18))
                                 .foregroundStyle(DS.foregroundSecondary)
                         }
-                        Text("把文件拖到这里上传")
+                        Text(L.t("把文件拖到这里上传"))
                             .font(.system(size: DS.textLead, weight: .semibold))
                             .foregroundStyle(DS.foreground)
-                        Text("支持 Word、PDF、文本、图片与扫描件")
+                        Text(L.t("支持 Word、PDF、文本、图片与扫描件"))
                             .font(.system(size: DS.text2xs))
                             .foregroundStyle(DS.mutedForeground)
-                        DSButton(title: "选择文件", systemImage: "plus", variant: .outline, height: 32, fontSize: DS.text2xs) {
+                        DSButton(title: L.t("选择文件"), systemImage: "plus", variant: .outline, height: 32, fontSize: DS.text2xs) {
                             model.pickFile()
                         }
                         Spacer(minLength: 60)
@@ -295,6 +314,13 @@ struct UploadStageView: View {
                         RoundedRectangle(cornerRadius: DS.radiusXl)
                             .strokeBorder(DS.border, style: StrokeStyle(lineWidth: 1, dash: [5, 5]))
                     )
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.pickFile() }
+                    .dropDestination(for: URL.self) { urls, _ in
+                        guard let url = urls.first else { return false }
+                        model.open(url: url)
+                        return true
+                    }
 
                     // Recognition config panel (right, 344px) — mirrors "识别类型" panel
                     recognitionConfigPanel
@@ -313,9 +339,9 @@ struct UploadStageView: View {
         VStack(alignment: .leading, spacing: 0) {
             // Header row
             HStack {
-                Text("识别类型").font(.system(size: DS.text135, weight: .semibold)).foregroundStyle(DS.foreground)
+                Text(L.t("识别类型")).font(.system(size: DS.text135, weight: .semibold)).foregroundStyle(DS.foreground)
                 Spacer()
-                DSSegmented(options: [(AppModel.RecognitionTab.text, "文本 67"), (AppModel.RecognitionTab.visual, "图像 89")],
+                DSSegmented(options: [(AppModel.RecognitionTab.text, L.t("文本 67")), (AppModel.RecognitionTab.visual, L.t("图像 89"))],
                             selection: $model.recognitionTab)
                     .frame(width: 148)
             }
@@ -326,8 +352,8 @@ struct UploadStageView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("指代消解").font(.system(size: DS.text2xs, weight: .semibold)).foregroundStyle(DS.foreground)
-                        Text("同一实体（含简称/全称）合并为同一组并复用同一替换名；文本识别生效，调整后需重新识别")
+                        Text(L.t("指代消解")).font(.system(size: DS.text2xs, weight: .semibold)).foregroundStyle(DS.foreground)
+                        Text(L.t("同一实体（含简称/全称）合并为同一组并复用同一替换名；文本识别生效，调整后需重新识别"))
                             .font(.system(size: 10.5)).foregroundStyle(DS.mutedForeground)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -345,8 +371,8 @@ struct UploadStageView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("投标模式").font(.system(size: DS.text2xs, weight: .semibold)).foregroundStyle(DS.foreground)
-                        Text("自动删除封面页与末页监督评价卡；除乙方律所名称与盖章外，被框选的敏感项全部打码")
+                        Text(L.t("投标模式")).font(.system(size: DS.text2xs, weight: .semibold)).foregroundStyle(DS.foreground)
+                        Text(L.t("自动删除封面页与末页监督评价卡；除乙方律所名称与盖章外，被框选的敏感项全部打码"))
                             .font(.system(size: 10.5)).foregroundStyle(DS.mutedForeground)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -363,7 +389,7 @@ struct UploadStageView: View {
             // preset row
             HStack(spacing: 8) {
                 HStack {
-                    Text("默认清单").font(.system(size: DS.text2xs)).foregroundStyle(DS.foreground)
+                    Text(L.t("默认清单")).font(.system(size: DS.text2xs)).foregroundStyle(DS.foreground)
                     Spacer()
                     Image(systemName: "chevron.down").font(.system(size: 9)).foregroundStyle(DS.mutedForeground)
                 }
@@ -371,14 +397,14 @@ struct UploadStageView: View {
                 .background(DS.surfaceControl)
                 .clipShape(RoundedRectangle(cornerRadius: DS.radiusMd))
                 .overlay(RoundedRectangle(cornerRadius: DS.radiusMd).strokeBorder(DS.input, lineWidth: 1))
-                DSButton(title: "另存为", variant: .outline) { model.presetSheetName = ""; model.presetSheetKind = "text"; model.showPresetSheet = true }
-                Text("\(model.selectedTypeIDs.count) / \(HybridNERService.defaultEnabledTypesCount()) 已选")
+                DSButton(title: L.t("另存为"), variant: .outline) { model.presetSheetName = ""; model.presetSheetKind = "text"; model.showPresetSheet = true }
+                Text(L.t("\(model.selectedTypeIDs.count) / \(HybridNERService.defaultEnabledTypesCount()) 已选"))
                     .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
             }
             .padding(.horizontal, 12).padding(.top, 10)
 
             // checklist header
-            Text("文本语义识别 \(model.selectedTypeIDs.count)")
+            Text(L.t("文本语义识别 \(model.selectedTypeIDs.count)"))
                 .font(.system(size: DS.text2xs, weight: .semibold))
                 .foregroundStyle(DS.foreground)
                 .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 4)
@@ -392,7 +418,7 @@ struct UploadStageView: View {
                             DSCheckbox(isOn: model.selectedTypeIDs.contains(et.id)) {
                                 model.toggleType(et.id)
                             }
-                            Text(et.name).font(.system(size: DS.text2xs)).foregroundStyle(DS.foreground).lineLimit(1)
+                            Text(L.entityName(et.id, zh: et.name)).font(.system(size: DS.text2xs)).foregroundStyle(DS.foreground).lineLimit(1)
                             Spacer(minLength: 0)
                         }
                         .frame(height: 22)
@@ -415,9 +441,10 @@ struct LoadingStageView: View {
         VStack(spacing: 12) {
             Spacer()
             ProgressView().controlSize(.regular)
-            Text(model.statusMessage.isEmpty ? "正在识别…" : model.statusMessage)
+            Text(model.statusMessage.isEmpty ? L.t("正在识别…") : model.statusMessage)
                 .font(.system(size: DS.textSmall)).foregroundStyle(DS.mutedForeground)
             Text(model.fileName).font(.system(size: DS.text2xs)).foregroundStyle(DS.foregroundSubtle)
+            DSButton(title: L.t("取消"), variant: .outline, height: 30) { model.resetToUpload() }
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -454,14 +481,14 @@ struct PreviewStageView: View {
         HStack(spacing: 8) {
             Image(systemName: "doc.text").font(.system(size: 12)).foregroundStyle(DS.mutedForeground)
             Text(model.fileName).font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.foreground).lineLimit(1)
-            Text("查看高亮、选取文本并修正标注后复核")
+            Text(L.t("查看高亮、选取文本并修正标注后复核"))
                 .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground).lineLimit(1)
             Spacer()
-            DSButton(title: "撤销", systemImage: "arrow.uturn.backward", variant: .ghost, height: 26) { model.undoEntities() }
+            DSButton(title: L.t("撤销"), systemImage: "arrow.uturn.backward", variant: .ghost, height: 26) { model.undoEntities() }
                 .disabled(!model.canUndo)
-            DSButton(title: "重做", systemImage: "arrow.uturn.forward", variant: .ghost, height: 26) { model.redoEntities() }
+            DSButton(title: L.t("重做"), systemImage: "arrow.uturn.forward", variant: .ghost, height: 26) { model.redoEntities() }
                 .disabled(!model.canRedo)
-            DSButton(title: "重新上传", systemImage: "arrow.clockwise", variant: .ghost, height: 26) {
+            DSButton(title: L.t("重新上传"), systemImage: "arrow.clockwise", variant: .ghost, height: 26) {
                 model.resetToUpload()
             }
         }
@@ -528,7 +555,7 @@ struct PreviewStageView: View {
                     .padding(.horizontal, 40)
                     .padding(.bottom, 30)
             }
-            .background(Color.white)
+            .background(DS.card)
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(DS.border, lineWidth: 1))
             .frame(maxWidth: 760)
@@ -626,7 +653,7 @@ struct PreviewStageView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                         .frame(maxWidth: 760)
                 } else {
-                    Text("预览不可用").foregroundStyle(DS.mutedForeground)
+                    Text(L.t("预览不可用")).foregroundStyle(DS.mutedForeground)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -641,7 +668,7 @@ struct PreviewStageView: View {
                 Button {
                     previewMode = mode
                 } label: {
-                    Text(mode.rawValue)
+                    Text(L.t(mode.rawValue))
                         .font(.system(size: DS.textMeta, weight: .medium))
                         .foregroundStyle(sel ? DS.foreground : DS.mutedForeground)
                         .padding(.horizontal, 10)
@@ -649,7 +676,7 @@ struct PreviewStageView: View {
                         .background(sel ? DS.secondary : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(DSPressStyle())
             }
             Rectangle().fill(DS.border).frame(width: 1, height: 16).padding(.horizontal, 4)
             HStack(spacing: 4) {
@@ -658,7 +685,7 @@ struct PreviewStageView: View {
                     .background(DS.background)
                     .clipShape(RoundedRectangle(cornerRadius: 3))
                     .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(DS.border, lineWidth: 1))
-                Text("切涂黑").font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
+                Text(L.t("切涂黑")).font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
             }
             .padding(.horizontal, 6)
         }
@@ -684,37 +711,37 @@ struct EntityPanelView: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text("识别结果").font(.system(size: DS.text13, weight: .semibold)).foregroundStyle(DS.foreground)
+                            Text(L.t("识别结果")).font(.system(size: DS.text13, weight: .semibold)).foregroundStyle(DS.foreground)
                             Text("\(model.selectedCount)/\(model.totalCount)")
                                 .font(.system(size: DS.text2xs, design: .monospaced)).foregroundStyle(DS.mutedForeground)
                         }
-                        Text("可以逐条查看、微调、删除，再决定是否匿名化")
+                        Text(L.t("可以逐条查看、微调、删除，再决定是否匿名化"))
                             .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
                     }
                     Spacer()
-                    DSButton(title: model.busy ? "识别中…" : "重新识别", variant: .outline) { model.reprocess() }
+                    DSButton(title: model.busy ? L.t("识别中…") : L.t("重新识别"), variant: .outline) { model.reprocess() }
                         .disabled(model.busy)
                 }
                 HStack(spacing: 6) {
-                    DSButton(title: "全选", variant: .secondary, expand: true) { model.selectAll(true) }
-                    DSButton(title: "取消全选", variant: .outline, expand: true) { model.selectAll(false) }
+                    DSButton(title: L.t("全选"), variant: .secondary, expand: true) { model.selectAll(true) }
+                    DSButton(title: L.t("取消全选"), variant: .outline, expand: true) { model.selectAll(false) }
                 }
                 // replacement mode selector — mirrors ReplacementModeSelector
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("匿名化方式")
+                    Text(L.t("匿名化方式"))
                         .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(DS.mutedForeground)
                         .textCase(.uppercase)
-                    DSSegmented(options: [(ReplacementMode.structured, "结构化标签"), (ReplacementMode.smart, "智能替换"), (ReplacementMode.mask, "掩码替换")],
+                    DSSegmented(options: [(ReplacementMode.structured, L.t("结构化标签")), (ReplacementMode.smart, L.t("智能替换")), (ReplacementMode.mask, L.t("掩码替换"))],
                                 selection: $model.replacementMode)
                     Text(modePreviewText)
                         .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground).lineLimit(1)
                 }
                 // coref / bid toggles (compact)
-                compactToggle("指代消解", isOn: $model.corefEnabled)
-                compactToggle("投标模式", isOn: $model.bidMode)
+                compactToggle(L.t("指代消解"), isOn: $model.corefEnabled)
+                compactToggle(L.t("投标模式"), isOn: $model.bidMode)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("成品水印（可选）").font(.system(size: DS.textMeta, weight: .medium)).foregroundStyle(DS.mutedForeground)
-                    TextField("如：仅供XX项目使用，留空不加", text: $model.watermarkText)
+                    Text(L.t("成品水印（可选）")).font(.system(size: DS.textMeta, weight: .medium)).foregroundStyle(DS.mutedForeground)
+                    TextField(L.t("如：仅供XX项目使用，留空不加"), text: $model.watermarkText)
                         .textFieldStyle(.plain)
                         .font(.system(size: DS.text2xs))
                         .padding(.horizontal, 8).frame(height: 28)
@@ -736,10 +763,10 @@ struct EntityPanelView: View {
                     }
                     if filteredEntities.isEmpty {
                         VStack(spacing: 4) {
-                            Text(model.hasError ? "识别失败" : "尚未识别到敏感信息")
+                            Text(model.hasError ? L.t("识别失败") : L.t("尚未识别到敏感信息"))
                                 .font(.system(size: DS.textSmall, weight: .medium))
                                 .foregroundStyle(model.hasError ? DS.destructive : DS.foreground)
-                            Text(model.hasError ? model.statusMessage : "可以换一份文件，或调整右侧识别项后重新识别。")
+                            Text(model.hasError ? model.statusMessage : L.t("可以换一份文件，或调整右侧识别项后重新识别。"))
                                 .font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground)
                                 .multilineTextAlignment(.center)
                         }
@@ -752,7 +779,7 @@ struct EntityPanelView: View {
             // bottom action
             VStack(spacing: 0) {
                 Divider().overlay(DS.border)
-                DSButton(title: model.selectedCount == 0 ? "开始匿名化" : "开始匿名化 (\(model.selectedCount))",
+                DSButton(title: model.selectedCount == 0 ? L.t("开始匿名化") : L.t("开始匿名化 (\(model.selectedCount))"),
                          variant: .primary, height: 36, fontSize: DS.text13, expand: true) {
                     model.startRedaction()
                 }
@@ -765,7 +792,7 @@ struct EntityPanelView: View {
     }
 
     private var modePreviewText: String {
-        let sample = model.entities.first { !$0.text.isEmpty }?.text ?? "张建国"
+        let sample = model.entities.first { !$0.text.isEmpty }?.text ?? L.t("张建国")
         switch model.replacementMode {
         case .structured: return "\(sample) → <\(model.typeName(model.entities.first?.type ?? "PERSON"))[001].个人.姓名>"
         case .mask: return "\(sample) → \(sample.prefix(1))\(String(repeating: "*", count: max(sample.count - 1, 2)))"
@@ -799,7 +826,7 @@ struct EntityPanelView: View {
                     TypeBadge(type: e.type, label: model.typeName(e.type))
                     DSBadge(text: model.sourceLabel(e.source), kind: .outline)
                     if let cid = e.corefId, !cid.isEmpty {
-                        DSBadge(text: "同组", kind: .outline)
+                        DSBadge(text: L.t("同组"), kind: .outline)
                     }
                 }
                 Text(e.text)
@@ -834,7 +861,7 @@ struct ResultStageView: View {
                 heroBanner
                 // 质量报告 collapsible row
                 HStack {
-                    Text("质量报告").font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.foreground)
+                    Text(L.t("质量报告")).font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.foreground)
                     Spacer()
                     Image(systemName: "chevron.down").font(.system(size: 9)).foregroundStyle(DS.mutedForeground)
                 }
@@ -845,8 +872,8 @@ struct ResultStageView: View {
                 .overlay(RoundedRectangle(cornerRadius: DS.radiusXl).strokeBorder(DS.border, lineWidth: 1))
 
                 HStack(alignment: .top, spacing: 12) {
-                    comparePane(title: "原始内容", text: model.content, isOriginal: true)
-                    comparePane(title: "匿名化结果", text: model.outcome?.redactedText ?? "(二进制文件 — 已生成脱敏产物)", isOriginal: false)
+                    comparePane(title: L.t("原始内容"), text: model.content, isOriginal: true)
+                    comparePane(title: L.t("匿名化结果"), text: model.outcome?.redactedText ?? L.t("(二进制文件 — 已生成脱敏产物)"), isOriginal: false)
                     mappingRail
                         .frame(width: 256)
                 }
@@ -862,35 +889,35 @@ struct ResultStageView: View {
             Circle()
                 .fill(Color.white.opacity(0.1))
                 .frame(width: 34, height: 34)
-                .overlay(Image(systemName: "checkmark.shield").font(.system(size: 14)).foregroundStyle(.white))
+                .overlay(Image(systemName: "checkmark.shield").font(.system(size: 14)).foregroundStyle(DS.primaryForeground))
             VStack(alignment: .leading, spacing: 5) {
-                Text("匿名化完成").font(.system(size: DS.text13, weight: .semibold)).foregroundStyle(.white)
-                Text("已处理 \(model.outcome?.redactedCount ?? 0) 个敏感项")
-                    .font(.system(size: DS.text2xs)).foregroundStyle(.white.opacity(0.75))
+                Text(L.t("匿名化完成")).font(.system(size: DS.text13, weight: .semibold)).foregroundStyle(DS.primaryForeground)
+                Text(L.t("已处理 \(model.outcome?.redactedCount ?? 0) 个敏感项"))
+                    .font(.system(size: DS.text2xs)).foregroundStyle(DS.primaryForeground.opacity(0.75))
                 HStack(spacing: 4) {
-                    miniStep(1, "识别")
-                    miniStep(2, "复核")
-                    miniStep(3, "导出")
+                    miniStep(1, L.t("识别"))
+                    miniStep(2, L.t("复核"))
+                    miniStep(3, L.t("导出"))
                 }
-                Text("先复核高亮内容，确认无误后导出。")
-                    .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55))
+                Text(L.t("先复核高亮内容，确认无误后导出。"))
+                    .font(.system(size: 10.5)).foregroundStyle(DS.primaryForeground.opacity(0.55))
             }
             Spacer()
-            DSButton(title: "返回编辑", variant: .secondary, height: 30) { model.stage = .preview }
-            DSButton(title: "处理新文件", variant: .secondary, height: 30) { model.resetToUpload() }
+            DSButton(title: L.t("返回编辑"), variant: .secondary, height: 30) { model.stage = .preview }
+            DSButton(title: L.t("处理新文件"), variant: .secondary, height: 30) { model.resetToUpload() }
             Button {
                 model.saveResult()
             } label: {
-                Text("下载文件").font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.foreground)
+                Text(L.t("下载文件")).font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.foreground)
                     .padding(.horizontal, 12).frame(height: 30)
-                    .background(Color.white)
+                    .background(DS.background)
                     .clipShape(RoundedRectangle(cornerRadius: DS.radiusMd))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(DSPressStyle())
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
-        .background(Color(hex: 0x09090B))
+        .background(DS.foreground)
         .clipShape(RoundedRectangle(cornerRadius: DS.radiusXl))
     }
 
@@ -898,14 +925,14 @@ struct ResultStageView: View {
         HStack(spacing: 4) {
             Text("\(n)").font(.system(size: 9, weight: .semibold))
                 .frame(width: 13, height: 13)
-                .background(Color.white.opacity(0.14))
+                .background(DS.primaryForeground.opacity(0.14))
                 .clipShape(Circle())
             Text(label).font(.system(size: 10.5))
         }
-        .foregroundStyle(.white.opacity(0.85))
+        .foregroundStyle(DS.primaryForeground.opacity(0.85))
         .padding(.horizontal, 7)
         .frame(height: 20)
-        .background(Color.white.opacity(0.08))
+        .background(DS.primaryForeground.opacity(0.08))
         .clipShape(Capsule())
     }
 
@@ -971,7 +998,7 @@ struct ResultStageView: View {
     private var mappingRail: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("映射记录").font(.system(size: DS.text13, weight: .semibold)).foregroundStyle(DS.foreground)
+                Text(L.t("映射记录")).font(.system(size: DS.text13, weight: .semibold)).foregroundStyle(DS.foreground)
                 Spacer()
                 Text("\(model.outcome?.entityMap.count ?? 0)").font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground)
             }
@@ -1019,19 +1046,19 @@ struct BatchPageView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("批量处理").font(.system(size: 21, weight: .semibold)).foregroundStyle(DS.foreground)
-                        Text("一套清单跑完整批：任务持久化、断点续跑、失败重试").font(.system(size: DS.text13)).foregroundStyle(DS.mutedForeground)
+                        Text(L.t("批量处理")).font(.system(size: 21, weight: .semibold)).foregroundStyle(DS.foreground)
+                        Text(L.t("一套清单跑完整批：任务持久化、断点续跑、失败重试")).font(.system(size: DS.text13)).foregroundStyle(DS.mutedForeground)
                     }
                     Spacer()
-                    DSButton(title: "选择文件创建任务", systemImage: "plus", variant: .primary, height: 32) {
+                    DSButton(title: L.t("选择文件创建任务"), systemImage: "plus", variant: .primary, height: 32) {
                         model.pickBatchFiles()
                     }.disabled(model.batchRunning)
                 }
                 if model.jobs.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "square.stack").font(.system(size: 22)).foregroundStyle(DS.foregroundSubtle)
-                        Text("还没有批量任务").font(.system(size: DS.textLead, weight: .semibold)).foregroundStyle(DS.foreground)
-                        Text("选择多个文件后，任务会被持久化，可随时取消、续跑或只重试失败项。")
+                        Text(L.t("还没有批量任务")).font(.system(size: DS.textLead, weight: .semibold)).foregroundStyle(DS.foreground)
+                        Text(L.t("选择多个文件后，任务会被持久化，可随时取消、续跑或只重试失败项。"))
                             .font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground)
                     }
                     .frame(maxWidth: .infinity, minHeight: 240)
@@ -1059,13 +1086,13 @@ struct BatchPageView: View {
                 Spacer()
                 Text("\(job.doneCount)/\(job.items.count)").font(.system(size: DS.text2xs, design: .monospaced)).foregroundStyle(DS.mutedForeground)
                 if job.failedCount > 0 {
-                    DSButton(title: "重试失败", variant: .outline, height: 26) { model.runJob(job, retryFailed: true) }
+                    DSButton(title: L.t("重试失败"), variant: .outline, height: 26) { model.runJob(job, retryFailed: true) }
                         .disabled(model.batchRunning)
                 }
-                DSButton(title: "继续", variant: .outline, height: 26) { model.runJob(job) }
+                DSButton(title: L.t("继续"), variant: .outline, height: 26) { model.runJob(job) }
                     .disabled(model.batchRunning || job.pendingCount == 0)
                 if model.batchRunning && model.activeJobID == job.id {
-                    DSButton(title: "取消", variant: .outline, height: 26) { model.cancelBatch() }
+                    DSButton(title: L.t("取消"), variant: .outline, height: 26) { model.cancelBatch() }
                 }
                 DSIconButton(systemImage: "trash") { model.deleteJob(job.id) }
             }
@@ -1080,7 +1107,7 @@ struct BatchPageView: View {
                         Spacer()
                         Text(stageLabel(item.stage)).font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
                         if item.stage == .done {
-                            Text("实体 \(item.entityCount) · 脱敏 \(item.redactedCount)")
+                            Text(L.t("实体 \(item.entityCount) · 脱敏 \(item.redactedCount)"))
                                 .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
                         }
                         if let err = item.error {
@@ -1103,10 +1130,10 @@ struct BatchPageView: View {
 
     private func jobPill(_ job: BatchJob) -> some View {
         let (text, color): (String, Color) = {
-            if job.cancelled { return ("已取消", DS.sigWarn) }
-            if job.pendingCount > 0 { return ("进行中", DS.sigBlue) }
-            if job.failedCount > 0 { return ("部分失败", DS.sigErr) }
-            return ("已完成", DS.sigOk)
+            if job.cancelled { return (L.t("已取消"), DS.sigWarn) }
+            if job.pendingCount > 0 { return (L.t("进行中"), DS.sigBlue) }
+            if job.failedCount > 0 { return (L.t("部分失败"), DS.sigErr) }
+            return (L.t("已完成"), DS.sigOk)
         }()
         return HStack(spacing: 4) {
             Circle().fill(color).frame(width: 5, height: 5)
@@ -1127,11 +1154,11 @@ struct BatchPageView: View {
     }
     private func stageLabel(_ s: BatchItem.Stage) -> String {
         switch s {
-        case .queued: return "等待中"
-        case .processing: return "处理中"
-        case .review: return "待复核"
-        case .done: return "已完成"
-        case .failed: return "失败"
+        case .queued: return L.t("等待中")
+        case .processing: return L.t("处理中")
+        case .review: return L.t("待复核")
+        case .done: return L.t("已完成")
+        case .failed: return L.t("失败")
         }
     }
 }
@@ -1145,15 +1172,15 @@ struct HistoryPageView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("处理结果").font(.system(size: 21, weight: .semibold)).foregroundStyle(DS.foreground)
-                    Text("按批量分组、筛选、下载、对比与继续审阅。").font(.system(size: DS.text13)).foregroundStyle(DS.mutedForeground)
+                    Text(L.t("处理结果")).font(.system(size: 21, weight: .semibold)).foregroundStyle(DS.foreground)
+                    Text(L.t("按批量分组、筛选、下载、对比与继续审阅。")).font(.system(size: DS.text13)).foregroundStyle(DS.mutedForeground)
                 }
                 HStack(spacing: 6) {
-                    pill("全部", count: totalRows, active: filter == "all") { filter = "all" }
-                    pill("已脱敏", count: doneRows.count, active: filter == "done") { filter = "done" }
-                    pill("待处理", count: pendingRows.count, active: filter == "pending") { filter = "pending" }
+                    pill(L.t("全部"), count: totalRows, active: filter == "all") { filter = "all" }
+                    pill(L.t("已脱敏"), count: doneRows.count, active: filter == "done") { filter = "done" }
+                    pill(L.t("待处理"), count: pendingRows.count, active: filter == "pending") { filter = "pending" }
                     Spacer()
-                    DSButton(title: "刷新", systemImage: "arrow.clockwise", variant: .outline, height: 28) {
+                    DSButton(title: L.t("刷新"), systemImage: "arrow.clockwise", variant: .outline, height: 28) {
                         model.jobs = BatchStore.shared.all()
                     }
                 }
@@ -1192,23 +1219,23 @@ struct HistoryPageView: View {
             .background(active ? DS.foreground : DS.card)
             .clipShape(Capsule())
             .overlay(Capsule().strokeBorder(active ? DS.foreground : DS.border, lineWidth: 1))
-        }.buttonStyle(.plain)
+        }.buttonStyle(DSPressStyle())
     }
 
     private var historyTable: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                th("文件", width: nil)
-                th("来源批次", width: 150)
-                th("命中数", width: 70)
-                th("状态", width: 90)
-                th("操作", width: 220)
+                th(L.t("文件"), width: nil)
+                th(L.t("来源批次"), width: 150)
+                th(L.t("命中数"), width: 70)
+                th(L.t("状态"), width: 90)
+                th(L.t("操作"), width: 220)
             }
             .padding(.horizontal, 14).frame(height: 32)
             .background(DS.surfaceControlMuted)
             Divider().overlay(DS.border)
             if filteredRows.isEmpty {
-                Text("还没有处理记录").font(.system(size: DS.textSmall)).foregroundStyle(DS.mutedForeground)
+                Text(L.t("还没有处理记录")).font(.system(size: DS.textSmall)).foregroundStyle(DS.mutedForeground)
                     .frame(maxWidth: .infinity, minHeight: 160)
             } else {
                 ForEach(Array(filteredRows.enumerated()), id: \.offset) { _, pair in
@@ -1232,7 +1259,7 @@ struct HistoryPageView: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.name).font(.system(size: DS.textSmall, weight: .medium)).foregroundStyle(DS.foreground).lineLimit(1)
-                Text(item.stage == .done ? "实体 \(item.entityCount) · 脱敏 \(item.redactedCount)" : (item.error ?? "等待处理"))
+                Text(item.stage == .done ? L.t("实体 \(item.entityCount) · 脱敏 \(item.redactedCount)") : (item.error ?? L.t("等待处理")))
                     .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1240,16 +1267,15 @@ struct HistoryPageView: View {
                 .frame(width: 150, alignment: .leading)
             Text("\(item.entityCount)").font(.system(size: DS.text2xs, design: .monospaced)).foregroundStyle(DS.mutedForeground)
                 .frame(width: 70, alignment: .leading)
-            DSPillLabel(item.stage == .done ? "已脱敏" : item.stage == .failed ? "失败" : "待处理",
+            DSPillLabel(item.stage == .done ? L.t("已脱敏") : item.stage == .failed ? L.t("失败") : L.t("待处理"),
                         tone: item.stage == .done ? .green : item.stage == .failed ? .red : .yellow)
                 .frame(width: 90, alignment: .leading)
             HStack(spacing: 4) {
                 if let p = item.outputPath {
-                    DSButton(title: "打开文件", variant: .ghost, height: 26) { model.openOutputFolder(p) }
+                    DSButton(title: L.t("打开文件"), variant: .ghost, height: 26) { model.openOutputFolder(p) }
                 }
                 if item.stage == .done {
-                    DSButton(title: "重新处理", variant: .outline, height: 26) {
-                        model.page = .single
+                    DSButton(title: L.t("重新处理"), variant: .outline, height: 26) {
                         model.open(url: URL(fileURLWithPath: item.path))
                     }
                 }

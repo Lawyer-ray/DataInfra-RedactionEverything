@@ -1,6 +1,8 @@
 import SwiftUI
 import AppKit
 import PDFKit
+import IOKit
+import Metal
 import UniformTypeIdentifiers
 import RedactionCore
 import RedactionDocIO
@@ -31,14 +33,33 @@ struct RedactionOutcome {
 final class AppModel: ObservableObject {
     enum Page: String { case start, single, batch, structured, jobs, history, settings, settingsPreset }
     enum Stage: Equatable { case upload, loading, preview, result }
-    enum StructuredTab: String, CaseIterable { case overview = "概览", files = "文件表", datasets = "数据集策略", delivery = "交付导出" }
-    enum SettingsTab: String, CaseIterable { case text = "文本识别项设置", visual = "图像识别项设置", bid = "投标模式" }
+    enum StructuredTab: String, CaseIterable {
+        case overview, files, datasets, delivery
+        var label: String {
+            switch self {
+            case .overview: return L.t("概览")
+            case .files: return L.t("文件表")
+            case .datasets: return L.t("数据集策略")
+            case .delivery: return L.t("交付导出")
+            }
+        }
+    }
+    enum SettingsTab: String, CaseIterable {
+        case text, visual, bid
+        var label: String {
+            switch self {
+            case .text: return L.t("文本识别项设置")
+            case .visual: return L.t("图像识别项设置")
+            case .bid: return L.t("投标模式")
+            }
+        }
+    }
 
     @Published var page: Page = .start
     @Published var jobs: [BatchJob] = []
     @Published var activeJobID: UUID? = nil
     @Published var batchRunning: Bool = false
-    @Published var settingsPreset: String = "默认清单"
+    @Published var settingsPreset: String = L.t("默认清单")
     @Published var settingsTab: SettingsTab = .text
     @Published var structuredTab: StructuredTab = .overview
     @Published var entityTypes: [EntityTypeEntry] = []
@@ -90,19 +111,42 @@ final class AppModel: ObservableObject {
     @Published var nerModelPath: String = ""
     @Published var sealModelPath: String = ""
     @Published var nerLoaded: Bool = false
+    @Published var visionLoaded: Bool = false
+    @Published var ocrReady: Bool = true
+    @Published var gpuUsedGB: Double = 0
+    @Published var gpuTotalGB: Double = 0
+    @Published var sidebarCollapsed: Bool = false
+    @Published var themeDark: Bool = false
+    @Published var lang: L.Lang = .zh
+    @Published var engineError: String = ""
+    @Published var warmupDone: Bool = false
 
-    enum RecognitionTab: String, CaseIterable { case text = "文本", visual = "图像" }
+    enum RecognitionTab: String, CaseIterable {
+        case text, visual
+        var label: String { self == .text ? L.t("文本") : L.t("图像") }
+    }
 
     private var fileData: Data?
-    private var nerService: HybridNERService?
-    private var ocrHasService: OcrHasNerService?
-    private var sealDetector: DocLayoutSealDetector?
-    private var visualPipeline: VisualPipeline?
+    private let engines = NativeEngines()
     private var activeRunner: BatchRunner?
+    private var gpuTimer: Timer?
 
     init() {
         selectedTypeIDs = Set(HybridNERService.defaultEntityTypes().map { $0.id })
         resolveModelPaths()
+        // Persisted UI prefs (mirror frontend localStorage keys)
+        if let t = UserDefaults.standard.string(forKey: "redaction_theme_v1"), t == "dark" { themeDark = true }
+        if let l = UserDefaults.standard.string(forKey: "redaction_lang_v1"), l == "en" { lang = .en }
+        if UserDefaults.standard.object(forKey: "redaction_sidebar_collapsed") != nil {
+            sidebarCollapsed = UserDefaults.standard.bool(forKey: "redaction_sidebar_collapsed")
+        }
+        L.set(lang)
+        applyAppearance()
+        // Shared engines point at resolved model paths
+        engines.nerModelPath = nerModelPath
+        engines.sealModelPath = sealModelPath
+        engines.visionCompiledDir = resolveVisionModelsDir()
+        engines.visionPromptsPath = (resolveVisionModelsDir() as NSString).deletingLastPathComponent + "/yoloworld_prompts.json"
         jobs = BatchStore.shared.all()
         loadConfigState()
         // Dev/automation: REDACTION_START_PAGE=batch|structured|jobs|history|settings|preset|start
@@ -136,6 +180,109 @@ final class AppModel: ObservableObject {
         if ProcessInfo.processInfo.environment["REDACTION_DEMO_STRUCTURED"] == "1" {
             seedStructuredDemo()
         }
+        if ProcessInfo.processInfo.environment["REDACTION_AUTOREDACT"] == "1",
+           let p = ProcessInfo.processInfo.environment["REDACTION_START_PAGE"], p == "single" {
+            page = .single
+        }
+        // Refresh GPU readout every 3s (like frontend /health/services poll)
+        refreshGPU()
+        gpuTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshGPU() }
+        }
+        // Preload local engines in background so service dots are real and first run is fast
+        Task { await warmup() }
+    }
+
+    // MARK: - Appearance / language
+
+    func applyAppearance() {
+        let name: NSAppearance.Name = themeDark ? .darkAqua : .aqua
+        NSApp?.appearance = NSAppearance(named: name)
+    }
+
+    func toggleTheme() {
+        themeDark.toggle()
+        UserDefaults.standard.set(themeDark ? "dark" : "light", forKey: "redaction_theme_v1")
+        applyAppearance()
+    }
+
+    func toggleLanguage() {
+        lang = lang == .zh ? .en : .zh
+        UserDefaults.standard.set(lang.rawValue, forKey: "redaction_lang_v1")
+        L.set(lang)
+        objectWillChange.send()
+    }
+
+    func toggleSidebar() {
+        sidebarCollapsed.toggle()
+        UserDefaults.standard.set(sidebarCollapsed, forKey: "redaction_sidebar_collapsed")
+    }
+
+    // MARK: - Local service health (real, no fake dots)
+
+    /// Query Metal/IOAccelerator unified-memory usage + hw.memsize, mirroring
+    /// backend/app/core/gpu_memory.py `_query_gpu_memory_apple_silicon`.
+    func refreshGPU() {
+        var used: Int64 = 0
+        var iter: io_iterator_t = 0
+        if IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &iter) == KERN_SUCCESS {
+            var svc = IOIteratorNext(iter)
+            while svc != 0 {
+                if let props = IORegistryEntryCreateCFProperty(svc, "PerformanceStatistics" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any] {
+                    if let v = props["In use system memory"] as? NSNumber { used += v.int64Value }
+                    else if let v = props["Alloc system memory"] as? NSNumber { used += v.int64Value }
+                }
+                IOObjectRelease(svc)
+                svc = IOIteratorNext(iter)
+            }
+            IOObjectRelease(iter)
+        }
+        var total: Int64 = 0
+        var size = MemoryLayout<Int64>.size
+        if sysctlbyname("hw.memsize", nil, &size, nil, 0) == 0 {
+            var v: Int64 = 0
+            if sysctlbyname("hw.memsize", &v, &size, nil, 0) == 0 { total = v }
+        }
+        gpuUsedGB = Double(used) / 1_073_741_824.0
+        gpuTotalGB = Double(total) / 1_073_741_824.0
+    }
+
+    /// Load the in-process NER engine + vision pipeline once (called at launch and before use).
+    /// Runs off the main thread so the window stays responsive (Metal kernel compile takes seconds).
+    func warmup() async {
+        guard !nerLoaded else { warmupDone = true; return }
+        let eng = engines
+        let ok = await Task.detached(priority: .userInitiated) { eng.ensureLoaded() }.value
+        warmupDone = true
+        if ok {
+            nerLoaded = true
+            visionLoaded = true
+        } else {
+            statusMessage = L.t("未找到 HaS 模型文件（可用 REDACTION_NER_MODEL 指定路径）")
+        }
+    }
+
+    /// Ensure shared engines are loaded (NER + OCR-HaS + visual pipeline).
+    @discardableResult
+    func ensureEngines() -> Bool {
+        if nerLoaded { return true }
+        engines.nerModelPath = nerModelPath
+        engines.sealModelPath = sealModelPath
+        engines.visionCompiledDir = resolveVisionModelsDir()
+        engines.visionPromptsPath = (resolveVisionModelsDir() as NSString).deletingLastPathComponent + "/yoloworld_prompts.json"
+        if engines.ensureLoaded() {
+            nerLoaded = true
+            visionLoaded = true
+            return true
+        }
+        statusMessage = L.t("未找到 HaS 模型文件（可用 REDACTION_NER_MODEL 指定路径）")
+        return false
+    }
+
+    /// Navigate to the single-file page with a clean upload stage (sidebar click never resumes a stale stage).
+    func goSingle(reset: Bool = true) {
+        if reset { resetToUpload() }
+        page = .single
     }
 
     /// Seeds a small synthetic CSV dataset for UI verification (dev-only automation).
@@ -238,12 +385,12 @@ final class AppModel: ObservableObject {
 
     func changePassword(newPassword: String, oldPassword: String) -> Bool {
         guard oldPassword == UserDefaults.standard.string(forKey: "localPassword") || UserDefaults.standard.string(forKey: "localPassword") == nil else {
-            passwordStatus = "原密码不正确"
+            passwordStatus = L.t("原密码不正确")
             return false
         }
-        guard newPassword.count >= 6 else { passwordStatus = "密码至少 6 位"; return false }
+        guard newPassword.count >= 6 else { passwordStatus = L.t("密码至少 6 位"); return false }
         UserDefaults.standard.set(newPassword, forKey: "localPassword")
-        passwordStatus = "密码已更新"
+        passwordStatus = L.t("密码已更新")
         return true
     }
 
@@ -258,7 +405,7 @@ final class AppModel: ObservableObject {
         let items = panel.urls.map { url in
             BatchItem(path: url.path, name: url.lastPathComponent, stage: .queued)
         }
-        let job = BatchJob(name: "批量任务 \(jobs.count + 1)", mode: replacementMode.rawValue, items: items)
+        let job = BatchJob(name: L.t("批量任务 \(jobs.count + 1)"), mode: replacementMode.rawValue, items: items)
         BatchStore.shared.upsert(job)
         jobs = BatchStore.shared.all()
         activeJobID = job.id
@@ -268,18 +415,18 @@ final class AppModel: ObservableObject {
     func runJob(_ job: BatchJob, retryFailed: Bool = false) {
         guard !batchRunning else { return }
         batchRunning = true
-        let engines = NativeEngines()
         let cfg = RedactionConfig(replacementMode: replacementMode)
         let outDir = (FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory())).appendingPathComponent("RedactionEverything/输出", isDirectory: true)
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())).appendingPathComponent(L.t("RedactionEverything/输出"), isDirectory: true)
         try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
         let runner = BatchRunner(store: .shared)
         activeRunner = runner
+        let sharedEngines = engines
         Task.detached { [weak self] in
             let result = await runner.run(job: job, retryFailed: retryFailed) { item in
                 var item = item
                 do {
-                    let insp = try await FileProcessor.inspect(path: item.path, engines: engines)
+                    let insp = try await FileProcessor.inspect(path: item.path, engines: sharedEngines)
                     let outcome = try FileProcessor.redact(path: item.path, inspection: insp, config: cfg)
                     let outURL = outDir.appendingPathComponent(outcome.outputName)
                     try outcome.outputData.write(to: outURL)
@@ -295,13 +442,12 @@ final class AppModel: ObservableObject {
                 }
                 return item
             }
-            engines.shutdown()
             await MainActor.run {
                 self?.jobs = BatchStore.shared.all()
                 self?.activeJobID = result.id
                 self?.batchRunning = false
                 self?.activeRunner = nil
-                self?.statusMessage = "批量完成: \(result.doneCount)/\(result.items.count)"
+                self?.statusMessage = L.t("批量完成: \(result.doneCount)/\(result.items.count)")
             }
         }
     }
@@ -370,12 +516,12 @@ final class AppModel: ObservableObject {
                     }
                 }
             } catch {
-                structuredMessage = "导入失败 \(url.lastPathComponent): \(error.localizedDescription)"
+                structuredMessage = L.t("导入失败 \(url.lastPathComponent): \(error.localizedDescription)")
             }
         }
         if added > 0 {
             saveStructuredRegistry()
-            structuredMessage = "已导入 \(added) 个数据集"
+            structuredMessage = L.t("已导入 \(added) 个数据集")
             if structuredSelectedDatasetID.isEmpty { structuredSelectedDatasetID = structuredDatasets.first?.id ?? "" }
             if let first = structuredDatasets.last { selectStructuredDataset(first.id) }
         }
@@ -392,7 +538,7 @@ final class AppModel: ObservableObject {
                 let saved = loadStructuredPolicy(id)
                 structuredPolicies[id] = saved ?? StructuredEngine.defaultPolicy(profiles)
             } catch {
-                structuredMessage = "画像失败: \(error.localizedDescription)"
+                structuredMessage = L.t("画像失败: \(error.localizedDescription)")
             }
         }
         refreshStructuredPreview()
@@ -410,7 +556,7 @@ final class AppModel: ObservableObject {
         let url = structuredPolicyURL(id)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(policy).write(to: url, options: .atomic)
-        structuredMessage = "策略已保存"
+        structuredMessage = L.t("策略已保存")
     }
 
     func updateStructuredPolicy(column: String, action: String? = nil, enabled: Bool? = nil) {
@@ -436,7 +582,7 @@ final class AppModel: ObservableObject {
                 (original: row, redacted: StructuredEngine.redactRow(row, policy: policy, datasetID: id))
             }
         } catch {
-            structuredMessage = "预览失败: \(error.localizedDescription)"
+            structuredMessage = L.t("预览失败: \(error.localizedDescription)")
         }
     }
 
@@ -450,9 +596,9 @@ final class AppModel: ObservableObject {
         do {
             let data = try StructuredEngine.exportCSV(dataset: ds, policy: policy)
             try data.write(to: url)
-            structuredMessage = "已导出 \(url.lastPathComponent)"
+            structuredMessage = L.t("已导出 \(url.lastPathComponent)")
         } catch {
-            structuredMessage = "导出失败: \(error.localizedDescription)"
+            structuredMessage = L.t("导出失败: \(error.localizedDescription)")
         }
     }
 
@@ -487,23 +633,24 @@ final class AppModel: ObservableObject {
         return ByteCountFormatter.string(fromByteCount: Int64(d.count), countStyle: .file)
     }
     var isScannedKind: Bool { kind == "image" || kind == "pdf_scanned" }
+    var modelEngineError: String { statusMessage.isEmpty ? L.t("未找到 HaS 模型文件（可用 REDACTION_NER_MODEL 指定路径）") : statusMessage }
     var hasFile: Bool { fileURL != nil }
     var selectedCount: Int { entities.filter { $0.selected }.count }
     var totalCount: Int { entities.count }
 
     var statusLabel: String {
-        if hasError { return "识别失败" }
-        if busy { return "识别中" }
-        if entities.isEmpty { return hasFile ? "无识别结果" : "待上传" }
-        return "待复核"
+        if hasError { return L.t("识别失败") }
+        if busy { return L.t("识别中") }
+        if entities.isEmpty { return hasFile ? L.t("无识别结果") : L.t("待上传") }
+        return L.t("待复核")
     }
 
     var kindLabel: String {
         switch kind {
         case "txt": return "TXT"
         case "docx": return "DOCX"
-        case "pdf_text": return "PDF · 文本层"
-        case "pdf_scanned": return "PDF · 扫描件"
+        case "pdf_text": return L.t("PDF · 文本层")
+        case "pdf_scanned": return L.t("PDF · 扫描件")
         case "image": return "IMAGE"
         default: return kind.uppercased()
         }
@@ -517,17 +664,17 @@ final class AppModel: ObservableObject {
     }
 
     func typeName(_ t: String) -> String {
-        if let n = TypeRegistry.shared.name(for: t), !n.isEmpty { return n }
-        return t
+        let zh = TypeRegistry.shared.name(for: t) ?? t
+        return L.entityName(t, zh: zh.isEmpty ? t : zh)
     }
 
     func sourceLabel(_ s: EntitySource?) -> String {
         switch s {
-        case .regex: return "正则"
-        case .manual: return "手动"
-        case .rule: return "规则"
-        case .visual: return "视觉模型"
-        default: return "语义模型"
+        case .regex: return L.t("正则")
+        case .manual: return L.t("手动")
+        case .rule: return L.t("规则")
+        case .visual: return L.t("视觉模型")
+        default: return L.t("语义模型")
         }
     }
 
@@ -579,38 +726,6 @@ final class AppModel: ObservableObject {
         sealModelPath = sealCandidates.first { FileManager.default.fileExists(atPath: $0) } ?? ""
     }
 
-    private func ensureNer() -> Bool {
-        if nerService != nil && ocrHasService != nil { return true }
-        guard !nerModelPath.isEmpty, FileManager.default.fileExists(atPath: nerModelPath) else {
-            statusMessage = "未找到 HaS 模型文件（可用 REDACTION_NER_MODEL 指定路径）"
-            return false
-        }
-        do {
-            let engine = try HaSNerEngine(modelPath: nerModelPath)
-            nerService = HybridNERService(engine: engine)
-            ocrHasService = OcrHasNerService(engine: engine)
-            if sealDetector == nil, !sealModelPath.isEmpty {
-                sealDetector = try? DocLayoutSealDetector(modelPath: sealModelPath)
-            }
-            if visualPipeline == nil {
-                let dir = resolveVisionModelsDir()
-                let vp = VisualPipeline(
-                    config: VisualPipeline.Config(),
-                    orientationModel: dir + "/doc_orientation_fp16.mlmodelc",
-                    signatureModel: dir + "/signature_yolo11n_1024_nms.mlmodelc",
-                    yoloworldModel: dir + "/yoloworld_v2_640_40p_nms.mlmodelc",
-                    yoloworldPrompts: dir + "/yoloworld_prompts.json",
-                    docLayoutModel: sealModelPath.isEmpty ? nil : sealModelPath)
-                visualPipeline = vp
-            }
-            nerLoaded = true
-            return true
-        } catch {
-            statusMessage = "NER 模型加载失败: \(error.localizedDescription)"
-            return false
-        }
-    }
-
     // MARK: - Open
 
     func pickFile() {
@@ -625,6 +740,7 @@ final class AppModel: ObservableObject {
     func open(url: URL) {
         do {
             let data = try Data(contentsOf: url)
+            page = .single
             fileURL = url
             fileData = data
             fileName = url.lastPathComponent
@@ -636,12 +752,12 @@ final class AppModel: ObservableObject {
             hasError = false
             busy = true
             query = ""
-            statusMessage = "解析中…"
+            statusMessage = L.t("解析中…")
             stage = .loading
             Task { await process() }
         } catch {
             hasError = true
-            statusMessage = "读取失败: \(error.localizedDescription)"
+            statusMessage = L.t("读取失败: \(error.localizedDescription)")
         }
     }
 
@@ -697,15 +813,7 @@ final class AppModel: ObservableObject {
             // Multi-page aware native pipeline (same code path as batch/CLI): OCR+HaS NER,
             // visual features (seal/signature) as selectable entities, RuleEngine identity
             // superset, coref toggle honoured.
-            let engines = NativeEngines()
-            engines.nerModelPath = nerModelPath
-            engines.sealModelPath = sealModelPath
-            engines.visionCompiledDir = resolveVisionModelsDir()
-            engines.visionPromptsPath = (resolveVisionModelsDir() as NSString).deletingLastPathComponent + "/yoloworld_prompts.json"
-            if !engines.ensureLoaded() {
-                // fall back to App-owned engines if NativeEngines couldn't resolve
-                guard ensureNer() else { hasError = true; stage = .preview; return }
-            }
+            guard ensureEngines() else { hasError = true; statusMessage = modelEngineError; stage = .preview; return }
             let opts = InspectOptions(corefEnabled: corefEnabled, enableVisual: true)
             let insp = try await FileProcessor.inspect(path: url.path, engines: engines, options: opts)
             kind = insp.kind
@@ -721,13 +829,13 @@ final class AppModel: ObservableObject {
                 pageSize = CGSize(width: insp.pageSize.width, height: insp.pageSize.height)
                 previewImage = previewImageForScanPage(data: data, dpi: 150)
             }
-            statusMessage = entities.isEmpty ? "未识别到敏感信息" : "识别到 \(entities.count) 处敏感信息"
+            statusMessage = entities.isEmpty ? L.t("未识别到敏感信息") : L.t("识别到 \(entities.count) 处敏感信息")
             stage = .preview
             addRecent(hasOutput: false)
             if ProcessInfo.processInfo.environment["REDACTION_AUTOREDACT"] == "1" { startRedaction() }
         } catch {
             hasError = true
-            statusMessage = "处理失败: \(error.localizedDescription)"
+            statusMessage = L.t("处理失败: \(error.localizedDescription)")
             stage = .preview
         }
     }
@@ -747,7 +855,7 @@ final class AppModel: ObservableObject {
                               categories: ["official_seal", "signature"])
         var out: [SensitiveRegion] = []
         for b in boxes {
-            let label: String = b.category == "official_seal" ? "公章" : "签字"
+            let label: String = b.category == "official_seal" ? L.t("公章") : L.t("签字")
             let left = Int(b.x * Double(pageW))
             let top = Int(b.y * Double(pageH))
             let w = Int(b.width * Double(pageW))
@@ -794,11 +902,6 @@ final class AppModel: ObservableObject {
     func startRedaction() {
         guard let url = fileURL else { return }
         do {
-            let engines = NativeEngines()
-            engines.nerModelPath = nerModelPath
-            engines.sealModelPath = sealModelPath
-            engines.visionCompiledDir = resolveVisionModelsDir()
-            engines.visionPromptsPath = (resolveVisionModelsDir() as NSString).deletingLastPathComponent + "/yoloworld_prompts.json"
             let insp = Inspection(kind: kind, content: content, pageCount: pageCount,
                                   entities: entities, regions: regions,
                                   pageSize: (Int(pageSize.width), Int(pageSize.height)))
@@ -821,11 +924,11 @@ final class AppModel: ObservableObject {
             }
             self.outcome = out
             addRecent(hasOutput: true)
-            statusMessage = "匿名化完成，共处理 \(out.redactedCount) 处"
+            statusMessage = L.t("匿名化完成，共处理 \(out.redactedCount) 处")
             stage = .result
         } catch {
             hasError = true
-            statusMessage = "匿名化失败: \(error.localizedDescription)"
+            statusMessage = L.t("匿名化失败: \(error.localizedDescription)")
         }
     }
 
@@ -847,9 +950,9 @@ final class AppModel: ObservableObject {
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 try data.write(to: url)
-                statusMessage = "已保存: \(url.lastPathComponent)"
+                statusMessage = L.t("已保存: \(url.lastPathComponent)")
             } catch {
-                statusMessage = "保存失败: \(error.localizedDescription)"
+                statusMessage = L.t("保存失败: \(error.localizedDescription)")
             }
         }
     }

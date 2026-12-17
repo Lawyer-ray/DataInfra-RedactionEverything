@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Build RedactionEverything.app (ad-hoc signed, local distribution) from the SwiftPM package.
-# Usage: bash native/scripts/build-app.sh [--release] [--with-models]
-# Output: native/build/RedactionEverything.app
+# Usage: bash native/scripts/build-app.sh [--debug] [--with-models]
+# Output: native/build/RedactionEverything.app (release build by default for smooth UI)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CONFIG="debug"
+CONFIG="release"
 WITH_MODELS=0
 for arg in "$@"; do
   case "$arg" in
+    --debug) CONFIG="debug" ;;
     --release) CONFIG="release" ;;
     --with-models) WITH_MODELS=1 ;;
   esac

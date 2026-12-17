@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        DispatchQueue.main.async { self.model?.applyAppearance() }
         // Support `RedactionApp <file>` CLI invocation (dev/test automation).
         let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
         if let path = args.first, FileManager.default.fileExists(atPath: path) {

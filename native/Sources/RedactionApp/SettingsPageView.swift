@@ -19,17 +19,17 @@ struct SettingsPageView: View {
                     ForEach(AppModel.SettingsTab.allCases, id: \.self) { tab in
                         let sel = model.settingsTab == tab
                         Button { model.settingsTab = tab } label: {
-                            Text(tab.rawValue)
+                            Text(tab.label)
                                 .font(.system(size: DS.text2xs, weight: sel ? .semibold : .medium))
                                 .foregroundStyle(sel ? DS.foreground : DS.mutedForeground)
                                 .padding(.horizontal, 10).frame(height: 30)
                                 .background(sel ? DS.secondary : Color.clear)
                                 .clipShape(RoundedRectangle(cornerRadius: DS.radiusMd))
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(DSPressStyle())
                     }
                     Spacer()
-                    DSButton(title: "导出识别项", systemImage: "arrow.up.doc", variant: .outline, height: 30) { exportPresets() }
-                    DSButton(title: "导入识别项", systemImage: "arrow.down.doc", variant: .outline, height: 30) { model.loadConfigState() }
+                    DSButton(title: L.t("导出识别项"), systemImage: "arrow.up.doc", variant: .outline, height: 30) { exportPresets() }
+                    DSButton(title: L.t("导入识别项"), systemImage: "arrow.down.doc", variant: .outline, height: 30) { model.loadConfigState() }
                 }
                 switch model.settingsTab {
                 case .text: textTab
@@ -55,23 +55,23 @@ struct SettingsPageView: View {
 
     private var textTab: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("文本识别默认完全交给语义模型。只有遇到明确疑难样例时，再新增自定义兜底项。")
+            Text(L.t("文本识别默认完全交给语义模型。只有遇到明确疑难样例时，再新增自定义兜底项。"))
                 .font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground)
             HStack(spacing: 8) {
-                Text("• 文本语义识别项").font(.system(size: DS.text13, weight: .semibold)).foregroundStyle(DS.foreground)
+                Text(L.t("• 文本语义识别项")).font(.system(size: DS.text13, weight: .semibold)).foregroundStyle(DS.foreground)
                 Text("\(model.entityTypes.count)").font(.system(size: DS.textMeta, design: .monospaced)).foregroundStyle(DS.mutedForeground)
                 Spacer()
                 HStack(spacing: 5) {
                     Image(systemName: "magnifyingglass").font(.system(size: 10)).foregroundStyle(DS.mutedForeground)
-                    TextField("筛选名称、标识或说明…", text: $query).textFieldStyle(.plain).font(.system(size: DS.text2xs))
+                    TextField(L.t("筛选名称、标识或说明…"), text: $query).textFieldStyle(.plain).font(.system(size: DS.text2xs))
                 }
                 .padding(.horizontal, 8).frame(width: 220, height: 28)
                 .background(DS.card).clipShape(RoundedRectangle(cornerRadius: DS.radiusMd))
                 .overlay(RoundedRectangle(cornerRadius: DS.radiusMd).strokeBorder(DS.input, lineWidth: 1))
-                DSButton(title: "重置文本识别项", variant: .outline, height: 28) {
+                DSButton(title: L.t("重置文本识别项"), variant: .outline, height: 28) {
                     ConfigStore.shared.resetEntityTypes(); model.entityTypes = ConfigStore.shared.entityTypes()
                 }
-                DSButton(title: "+ 新增", variant: .primary, height: 28) {
+                DSButton(title: L.t("+ 新增"), variant: .primary, height: 28) {
                     editing = EntityTypeEntry(id: "", name: "", description: "", examples: [], color: "#6B7280",
                                               useLLM: true, tagTemplate: nil, dataDomain: "pii", genericTarget: nil,
                                               corefEnabled: true, defaultEnabled: false, enabled: true, regexPattern: nil)
@@ -93,11 +93,11 @@ struct SettingsPageView: View {
     private var entityTable: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                th("识别项", width: 230)
-                th("来源", width: 90)
-                th("说明", width: nil)
-                th("指代消解", width: 84)
-                th("操作", width: 80)
+                th(L.t("识别项"), width: 230)
+                th(L.t("来源"), width: 90)
+                th(L.t("说明"), width: nil)
+                th(L.t("指代消解"), width: 84)
+                th(L.t("操作"), width: 80)
             }
             .padding(.horizontal, 12).frame(height: 30)
             .background(DS.surfaceControlMuted)
@@ -111,7 +111,7 @@ struct SettingsPageView: View {
                                 Text(t.id).font(.system(size: 10, design: .monospaced)).foregroundStyle(DS.mutedForeground)
                             }
                             .frame(width: 230, alignment: .leading)
-                            DSPillLabel(t.regexPattern != nil ? "自定义正则" : (t.id.hasPrefix("CUSTOM_") || t.id.hasPrefix("custom_") ? "自定义" : "系统配置"),
+                            DSPillLabel(t.regexPattern != nil ? L.t("自定义正则") : (t.id.hasPrefix("CUSTOM_") || t.id.hasPrefix("custom_") ? L.t("自定义") : L.t("系统配置")),
                                         tone: (t.regexPattern != nil || t.id.hasPrefix("CUSTOM_")) ? .blue : .neutral)
                                 .frame(width: 90, alignment: .leading)
                             Text(t.description).font(.system(size: DS.textSmall)).foregroundStyle(DS.mutedForeground).lineLimit(1)
@@ -138,9 +138,9 @@ struct SettingsPageView: View {
             }
             .frame(maxHeight: 520)
             HStack {
-                Text("共 \(filteredTypes.count) 项").font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
+                Text(L.t("共 \(filteredTypes.count) 项")).font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
                 Spacer()
-                Text("系统配置 \(model.entityTypes.filter { $0.regexPattern == nil && !$0.id.hasPrefix("CUSTOM_") }.count) · 自定义 \(model.entityTypes.filter { $0.regexPattern != nil || $0.id.hasPrefix("CUSTOM_") }.count)")
+                Text(L.t("系统配置 %@ · 自定义 %@", String(model.entityTypes.filter { $0.regexPattern == nil && !$0.id.hasPrefix("CUSTOM_") }.count), String(model.entityTypes.filter { $0.regexPattern != nil || $0.id.hasPrefix("CUSTOM_") }.count)))
                     .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
             }
             .padding(.horizontal, 12).frame(height: 32)
@@ -159,7 +159,7 @@ struct SettingsPageView: View {
 
     private var visualTab: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("图像识别项由视觉链路（Apple Vision / Core ML / ONNX Runtime）负责，勾选后随视觉管线启用。")
+            Text(L.t("图像识别项由视觉链路（Apple Vision / Core ML / ONNX Runtime）负责，勾选后随视觉管线启用。"))
                 .font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground)
             VStack(spacing: 0) {
                 ForEach(["official_seal", "signature", "face", "fingerprint", "qr_code", "barcode", "id_card", "bank_card", "license_plate", "passport"], id: \.self) { id in
@@ -168,7 +168,7 @@ struct SettingsPageView: View {
                         Text(model.typeName(id)).font(.system(size: DS.textSmall, weight: .medium)).foregroundStyle(DS.foreground)
                         Text(id).font(.system(size: 10, design: .monospaced)).foregroundStyle(DS.mutedForeground)
                         Spacer()
-                        DSPillLabel(["official_seal", "signature"].contains(id) ? "默认启用" : "可选", tone: ["official_seal", "signature"].contains(id) ? .green : .neutral)
+                        DSPillLabel(["official_seal", "signature"].contains(id) ? L.t("默认启用") : L.t("可选"), tone: ["official_seal", "signature"].contains(id) ? .green : .neutral)
                     }
                     .padding(.horizontal, 12).frame(height: 42)
                     Divider().overlay(DS.borderLight)
@@ -183,11 +183,11 @@ struct SettingsPageView: View {
 
     private var bidTab: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("投标模式").font(.system(size: DS.text13, weight: .semibold)).foregroundStyle(DS.foreground)
-            Text("启用后：自动删除封面页与末页「监督评价卡」；正文页整页遮盖，仅保留乙方律所名称（全称/简称）与盖章区域可读。")
+            Text(L.t("投标模式")).font(.system(size: DS.text13, weight: .semibold)).foregroundStyle(DS.foreground)
+            Text(L.t("启用后：自动删除封面页与末页「监督评价卡」；正文页整页遮盖，仅保留乙方律所名称（全称/简称）与盖章区域可读。"))
                 .font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground)
-            Toggle("启用投标模式", isOn: $model.bidMode).toggleStyle(.switch).tint(DS.foreground)
-            Text("乙方律所名称（每行一个，全称及常用简称）").font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.mutedForeground)
+            Toggle(L.t("启用投标模式"), isOn: $model.bidMode).toggleStyle(.switch).tint(DS.foreground)
+            Text(L.t("乙方律所名称（每行一个，全称及常用简称）")).font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.mutedForeground)
             TextEditor(text: $model.bidKeepNamesText)
                 .font(.system(size: DS.textSmall))
                 .frame(height: 120)
@@ -197,10 +197,10 @@ struct SettingsPageView: View {
                 .overlay(RoundedRectangle(cornerRadius: DS.radiusMd).strokeBorder(DS.input, lineWidth: 1))
             HStack {
                 Spacer()
-                DSButton(title: "保存投标配置", variant: .primary, height: 30) { model.saveBidConfig() }
+                DSButton(title: L.t("保存投标配置"), variant: .primary, height: 30) { model.saveBidConfig() }
             }
             if !model.bidConfig.lawFirmNames.isEmpty {
-                Text("已保存 \(model.bidConfig.lawFirmNames.count) 个律所名称").font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
+                Text(L.t("已保存 \(model.bidConfig.lawFirmNames.count) 个律所名称")).font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
             }
         }
         .padding(14)
@@ -224,20 +224,20 @@ struct EntityTypeEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(isNew ? "新增识别项" : "编辑识别项").font(.system(size: DS.textTitle, weight: .semibold)).foregroundStyle(DS.foreground)
-            field("名称", $name)
-            if isNew { field("标识（大写，如 CUSTOM_FOO）", $id) }
-            field("说明", $desc)
-            field("正则（可选，命中即识别）", $regex)
-            field("标签模板（可选，如 <姓名[{index}]>）", $tagTemplate)
+            Text(isNew ? L.t("新增识别项") : L.t("编辑识别项")).font(.system(size: DS.textTitle, weight: .semibold)).foregroundStyle(DS.foreground)
+            field(L.t("名称"), $name)
+            if isNew { field(L.t("标识（大写，如 CUSTOM_FOO）"), $id) }
+            field(L.t("说明"), $desc)
+            field(L.t("正则（可选，命中即识别）"), $regex)
+            field(L.t("标签模板（可选，如 <姓名[{index}]>）"), $tagTemplate)
             HStack {
-                Toggle("指代消解", isOn: $coref).toggleStyle(.switch).tint(DS.foreground)
-                Toggle("交给语义模型", isOn: $useLLM).toggleStyle(.switch).tint(DS.foreground)
+                Toggle(L.t("指代消解"), isOn: $coref).toggleStyle(.switch).tint(DS.foreground)
+                Toggle(L.t("交给语义模型"), isOn: $useLLM).toggleStyle(.switch).tint(DS.foreground)
             }
             HStack {
                 Spacer()
-                DSButton(title: "取消", variant: .outline) { dismiss() }
-                DSButton(title: "保存", variant: .primary) {
+                DSButton(title: L.t("取消"), variant: .outline) { dismiss() }
+                DSButton(title: L.t("保存"), variant: .primary) {
                     let finalID = isNew ? id.trimmingCharacters(in: .whitespaces).uppercased().replacingOccurrences(of: " ", with: "_") : (entry?.id ?? "")
                     guard !name.trimmingCharacters(in: .whitespaces).isEmpty, !finalID.isEmpty else { return }
                     let e = EntityTypeEntry(id: finalID, name: name, description: desc, examples: entry?.examples ?? [],
