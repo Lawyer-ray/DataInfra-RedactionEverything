@@ -25,6 +25,8 @@ public struct ScannedPageResult: Sendable {
 }
 
 public enum NativeScannedPipeline {
+    public static func cgImagePub(from bmp: RenderedBitmap) -> CGImage? { cgImage(from: bmp) }
+
     /// Convert PDFium BGRA bitmap → CGImage (for Vision CGImage handler).
     static func cgImage(from bmp: RenderedBitmap) -> CGImage? {
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()

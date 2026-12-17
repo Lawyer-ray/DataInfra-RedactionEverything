@@ -6,7 +6,7 @@ import RedactionCore
 /// No HTTP, no ports: model loaded once, greedy decode with the exact prompt
 /// from backend/app/services/has_client.py (`HaSClient.ner`).
 public final class HaSNerEngine: @unchecked Sendable {
-    private var ctx: OpaquePointer?
+    private var pool: OpaquePointer?
     private let lock = NSLock()
 
     public struct GenerateResult: Sendable {
@@ -17,23 +17,28 @@ public final class HaSNerEngine: @unchecked Sendable {
         public let genTokens: Int32
     }
 
-    public init(modelPath: String, nCtx: Int32 = 8192, nThreads: Int32 = 6) throws {
+    /// nParallel: number of contexts sharing the model (4 mirrors llama-server -np 4).
+    public init(modelPath: String, nCtx: Int32 = 8192, nThreads: Int32 = 6, nParallel: Int32 = 1) throws {
         var err = [CChar](repeating: 0, count: 256)
-        guard let c = ner_create(modelPath, nCtx, nThreads, &err, Int32(err.count)) else {
+        guard let c = ner_pool_create(modelPath, nCtx, nThreads, nParallel, &err, Int32(err.count)) else {
             throw NSError(domain: "HaSNerEngine", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: String(cString: err)])
         }
-        self.ctx = c
+        self.pool = c
     }
 
     deinit {
-        if let ctx { ner_destroy(ctx) }
+        if let pool { ner_pool_destroy(pool) }
+    }
+
+    /// Deterministic teardown before process exit.
+    public func shutdown() {
+        if let p = pool { ner_pool_destroy(p); pool = nil }
     }
 
     public func applyChatTemplate(userPrompt: String) throws -> String {
-        lock.lock(); defer { lock.unlock() }
         var err = [CChar](repeating: 0, count: 256)
-        guard let p = ner_apply_chat_template(ctx, userPrompt, &err, Int32(err.count)) else {
+        guard let p = ner_pool_apply_chat_template(pool, userPrompt, &err, Int32(err.count)) else {
             throw NSError(domain: "HaSNerEngine", code: 2,
                           userInfo: [NSLocalizedDescriptionKey: String(cString: err)])
         }
@@ -43,12 +48,11 @@ public final class HaSNerEngine: @unchecked Sendable {
     }
 
     public func generate(userPrompt: String, maxTokens: Int32) throws -> GenerateResult {
-        lock.lock(); defer { lock.unlock() }
         var err = [CChar](repeating: 0, count: 256)
         var prefill = 0.0, decode = 0.0
         var pt: Int32 = 0, gt: Int32 = 0
-        guard let p = ner_generate(ctx, userPrompt, maxTokens, &err, Int32(err.count),
-                                   &prefill, &decode, &pt, &gt) else {
+        guard let p = ner_pool_generate(pool, userPrompt, maxTokens, &err, Int32(err.count),
+                                        &prefill, &decode, &pt, &gt) else {
             throw NSError(domain: "HaSNerEngine", code: 3,
                           userInfo: [NSLocalizedDescriptionKey: String(cString: err)])
         }

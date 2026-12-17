@@ -9,9 +9,36 @@ import RedactionCore
 /// Runs in-process via `HaSNerEngine` (llama.cpp C API). No HTTP.
 public final class OcrHasNerService: @unchecked Sendable {
     let engine: HaSNerEngine
+    // Oracle has_client has a NER cache (text+types key, TTL 300s). We do the same:
+    // without it, the AMOUNT narrowing re-ask ("数值") repeats the same page text on
+    // every page and doubles NER cost per page.
+    private var cache: [String: [(type: String, text: String)]] = [:]
+    private var cacheOrder: [String] = []
+    private let cacheLock = NSLock()
+    private let cacheMax = 128
 
     public init(engine: HaSNerEngine) {
         self.engine = engine
+    }
+
+    private func cacheKey(_ payload: String, _ labels: [String]) -> String {
+        let h = payload.hashValue
+        return "\(labels.joined(separator: ","))|\(payload.count)|\(h)"
+    }
+
+    private func cached(_ key: String) -> [(type: String, text: String)]? {
+        cacheLock.lock(); defer { cacheLock.unlock() }
+        return cache[key]
+    }
+
+    private func store(_ key: String, _ value: [(type: String, text: String)]) {
+        cacheLock.lock(); defer { cacheLock.unlock() }
+        if cache[key] == nil { cacheOrder.append(key) }
+        cache[key] = value
+        while cacheOrder.count > cacheMax {
+            let old = cacheOrder.removeFirst()
+            cache.removeValue(forKey: old)
+        }
     }
 
     /// DEFAULT_HAS_TEXT_TYPE_IDS order from has_text_payload.py.
@@ -104,6 +131,8 @@ public final class OcrHasNerService: @unchecked Sendable {
         if payload.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [] }
         let (labels, labelToID) = Self.defaultQueryLabels()
         let hasLabels = labels
+        let key = cacheKey(payload, hasLabels)
+        if let hit = cached(key) { return hit }
 
         // Primary NER pass (temp 0 greedy, like has_client.ner)
         let prompt = HaSNerPrompt.build(text: payload, types: hasLabels)
@@ -155,10 +184,21 @@ public final class OcrHasNerService: @unchecked Sendable {
         for i in entities.indices where entities[i].type == "AMOUNT" {
             let original = entities[i].text
             guard !original.isEmpty else { continue }
-            let p = HaSNerPrompt.build(text: original, types: [amountLabel])
-            let mt = Int32(HaSNerPrompt.maxTokens(types: [amountLabel], text: original))
-            guard let res = try? engine.generate(userPrompt: p, maxTokens: mt),
-                  let parsedAmt = HaSNerPrompt.parseJSONObject(res.text) else { continue }
+            let akey = cacheKey(original, [amountLabel])
+            let parsedAmt: [String: [String]]
+            if let hit = cached(akey) {
+                var bucket: [String] = []
+                for e in hit where e.type == amountLabel { bucket.append(e.text) }
+                parsedAmt = [amountLabel: bucket]
+            } else {
+                let p = HaSNerPrompt.build(text: original, types: [amountLabel])
+                let mt = Int32(HaSNerPrompt.maxTokens(types: [amountLabel], text: original))
+                guard let res = try? engine.generate(userPrompt: p, maxTokens: mt),
+                      let parsed = HaSNerPrompt.parseJSONObject(res.text) else { continue }
+                parsedAmt = parsed
+                let vals = (parsed[amountLabel] ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                store(akey, vals.map { (amountLabel, $0) })
+            }
             var vals: [String] = []
             for v in (parsedAmt[amountLabel] ?? []) {
                 let trimmed = v.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -173,6 +213,7 @@ public final class OcrHasNerService: @unchecked Sendable {
             }
         }
         entities.append(contentsOf: splitEntities)
+        store(key, entities)
         return entities
     }
 }

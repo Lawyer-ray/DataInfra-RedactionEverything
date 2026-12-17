@@ -19,18 +19,31 @@ public enum PDFiumError: Error, CustomStringConvertible {
     }
 }
 
+/// PDFium is initialized exactly once per process (FPDF_InitLibraryWithConfig is
+/// not safe to call concurrently, and DestroyLibrary mid-process breaks other
+/// documents). A global recursive lock serializes all PDFium API calls (PDFium
+/// documents/pages are not thread-safe across concurrent access).
+private let pdfiumInitOnce: Void = {
+    var config = FPDF_LIBRARY_CONFIG()
+    config.version = 2
+    FPDF_InitLibraryWithConfig(&config)
+}()
+
+private let pdfiumAPILock = NSRecursiveLock()
+
 public final class PDFiumRuntime {
-    public init() {
-        var config = FPDF_LIBRARY_CONFIG()
-        config.version = 2
-        FPDF_InitLibraryWithConfig(&config)
+    public init() { _ = pdfiumInitOnce }
+    deinit {
+        // Intentionally not destroying the library: other in-flight/queued calls
+        // share the process-wide PDFium state; process exit reclaims it.
     }
-    deinit { FPDF_DestroyLibrary() }
 }
 
 public func withPDFium<R>(_ body: () throws -> R) rethrows -> R {
-    let runtime = PDFiumRuntime()
-    return try withExtendedLifetime(runtime) { try body() }
+    _ = pdfiumInitOnce
+    pdfiumAPILock.lock()
+    defer { pdfiumAPILock.unlock() }
+    return try body()
 }
 
 public func pdfiumLastErrorDescription() -> String {

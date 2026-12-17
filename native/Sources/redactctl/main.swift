@@ -464,6 +464,125 @@ func Self_dummyCG() -> CGImage {
     return ctx.makeImage()!
 }
 
+func cmdBench(_ args: [String]) throws {
+    // redactctl bench --pdf <scanned.pdf> --model <gguf> [--concurrency 4] [--runs 1] [--out json]
+    // Full 10-page pipeline (render → OCR → NER(pool) → match → visual) with page concurrency.
+    var pdfPath = "native/corpus/scanned_10p.pdf"
+    var model = "backend/models/has/has_4.0_0.6B.Q8_0.gguf"
+    var concurrency = 4
+    var runs = 1
+    var outPath = ""
+    var noVisual = false
+    var noNer = false
+    var i = 0
+    while i < args.count {
+        if args[i] == "--pdf", i + 1 < args.count { pdfPath = args[i+1]; i += 2 }
+        else if args[i] == "--model", i + 1 < args.count { model = args[i+1]; i += 2 }
+        else if args[i] == "--concurrency", i + 1 < args.count { concurrency = Int(args[i+1]) ?? 4; i += 2 }
+        else if args[i] == "--runs", i + 1 < args.count { runs = Int(args[i+1]) ?? 1; i += 2 }
+        else if args[i] == "--out", i + 1 < args.count { outPath = args[i+1]; i += 2 }
+        else if args[i] == "--no-visual" { noVisual = true; i += 1 }
+        else if args[i] == "--no-ner" { noNer = true; i += 1 }
+        else { i += 1 }
+    }
+    let pdfData = try Data(contentsOf: URL(fileURLWithPath: pdfPath))
+    let tBoot = Date()
+    let engine = try HaSNerEngine(modelPath: model, nCtx: 8192, nThreads: 6, nParallel: Int32(concurrency))
+    let ocrSvc = OcrHasNerService(engine: engine)
+    let modelsDir = "native/models/vision/compiled"
+    let vp = VisualPipeline(
+        config: VisualPipeline.Config(),
+        orientationModel: modelsDir + "/doc_orientation_fp16.mlmodelc",
+        signatureModel: modelsDir + "/signature_yolo11n_1024_nms.mlmodelc",
+        yoloworldModel: modelsDir + "/yoloworld_v2_640_40p_nms.mlmodelc",
+        yoloworldPrompts: "native/models/vision/yoloworld_prompts.json",
+        docLayoutModel: "backend/models/vision/pp_doclayoutv3/PP-DocLayoutV3.onnx")
+    // warmup
+    let tWarm = Date()
+    _ = runSync { () async -> Int in
+        do {
+            let bmp = try pdfiumRenderPage(data: pdfData, pageIndex: 0, dpi: 150)
+            let res = try VisionOCR.recognize(cgImage: NativeScannedPipeline.cgImagePub(from: bmp)!, config: { var c = OCRConfig(); c.includeChars = true; return c }())
+            if !noNer { _ = await ocrSvc.analyze(blockTexts: res.boxes.map { $0.text }) }
+            if !noVisual { _ = vp.detect(pixels: NativeVisualPipeline.rgba(from: bmp), width: bmp.width, height: bmp.height, categories: ["official_seal", "signature"]) }
+            return res.boxes.count
+        } catch {
+            FileHandle.standardError.write(Data("bench warmup error: \(error)\n".utf8))
+            return 0
+        }
+    }
+    let warmMs = Date().timeIntervalSince(tWarm) * 1000
+    let pageCount = try pdfiumPageCount(data: pdfData)
+    var walls: [Double] = []
+    var stageAcc: [(render: Double, ocr: Double, ner: Double, vis: Double)] = []
+    let ocrCfg: OCRConfig = { var c = OCRConfig(); c.includeChars = true; return c }()
+    for _ in 0..<runs {
+        let t0 = Date()
+        // Page-pipelined: each page runs render → OCR → (NER via pool | visual) as
+        // one task; `concurrency` pages in flight overlap all three stages.
+        let stages: [(render: Double, ocr: Double, ner: Double, vis: Double)] = runSync { () async -> [(render: Double, ocr: Double, ner: Double, vis: Double)] in
+            await withTaskGroup(of: (render: Double, ocr: Double, ner: Double, vis: Double).self) { group in
+                var next = 0, inFlight = 0
+                var out: [(render: Double, ocr: Double, ner: Double, vis: Double)] = []
+                while next < pageCount || inFlight > 0 {
+                    if inFlight < concurrency && next < pageCount {
+                        let idx = next; next += 1; inFlight += 1
+                        group.addTask {
+                            let tR = Date()
+                            guard let bmp = try? pdfiumRenderPage(data: pdfData, pageIndex: idx, dpi: 150),
+                                  let cg = NativeScannedPipeline.cgImagePub(from: bmp) else { return (0, 0, 0, 0) }
+                            let renderMs = Date().timeIntervalSince(tR) * 1000
+                            let tO = Date()
+                            guard let ocr = try? VisionOCR.recognize(cgImage: cg, config: ocrCfg) else { return (renderMs, 0, 0, 0) }
+                            let ocrMs = Date().timeIntervalSince(tO) * 1000
+                            // NER and visual run concurrently for this page.
+                            async let nerTask: Double = {
+                                guard !noNer else { return 0 }
+                                let tN = Date()
+                                let ents = await ocrSvc.analyze(blockTexts: ocr.boxes.map { $0.text })
+                                let blocks = OCRGeometry.blocks(from: ocr.boxes, pageWidth: bmp.width, pageHeight: bmp.height)
+                                _ = OCRGeometry.matchEntitiesToOCR(blocks: blocks, entities: ents.map { ($0.type, $0.text) })
+                                return Date().timeIntervalSince(tN) * 1000
+                            }()
+                            async let visTask: Double = {
+                                guard !noVisual else { return 0 }
+                                let tV = Date()
+                                _ = vp.detect(pixels: NativeVisualPipeline.rgba(from: bmp), width: bmp.width, height: bmp.height, categories: ["official_seal", "signature"])
+                                return Date().timeIntervalSince(tV) * 1000
+                            }()
+                            let nerMs = await nerTask
+                            let visMs = await visTask
+                            return (renderMs, ocrMs, nerMs, visMs)
+                        }
+                    } else if let r = await group.next() {
+                        inFlight -= 1
+                        out.append(r)
+                    }
+                }
+                return out
+            }
+        }
+        let wall = Date().timeIntervalSince(t0)
+        walls.append(wall)
+        stageAcc = stages
+    }
+    let avg = { (k: KeyPath<(render: Double, ocr: Double, ner: Double, vis: Double), Double>) -> Double in
+        stageAcc.isEmpty ? 0 : stageAcc.map { $0[keyPath: k] }.reduce(0, +) / Double(stageAcc.count)
+    }
+    _ = avg
+    let obj: [String: Any] = [
+        "pages": pageCount, "concurrency": concurrency, "runs": runs,
+        "wall_s": walls.map { ($0 * 1000).rounded() / 1000 },
+        "warmup_ms": warmMs.rounded(), "boot_ms": (Date().timeIntervalSince(tBoot) * 1000).rounded(),
+        "phase_ms": ["render": avg(\.render).rounded(), "ocr": avg(\.ocr).rounded(),
+                      "ner": avg(\.ner).rounded(), "visual": avg(\.vis).rounded()]
+    ]
+    let out = try JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys])
+    if outPath.isEmpty { print(String(decoding: out, as: UTF8.self)) }
+    else { try out.write(to: URL(fileURLWithPath: outPath)); print("wrote \(outPath)") }
+    engine.shutdown()
+}
+
 func cmdBatch(_ args: [String]) throws {
     // redactctl batch --name <name> --out-dir <dir> [--mode smart|mask|structured] [--retry-failed] [--resume] <file...>
     var name = "batch"
@@ -902,6 +1021,7 @@ do {
     case "golden-image": try cmdGoldenImage(rest)
     case "visual": try cmdVisual(rest)
     case "batch": try cmdBatch(rest)
+    case "bench": try cmdBench(rest)
     default:
         print("unknown command: \(cmd)")
         exit(1)

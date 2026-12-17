@@ -143,8 +143,17 @@ public final class VisualPipeline: @unchecked Sendable {
             }
         }
 
-        // 5. YOLOWorld v2 (40 baked prompts)
-        if config.enableYOLOWorld, let yolo = yoloworld {
+        // 5. YOLOWorld v2 (40 baked prompts) — skip when every requested category is
+        // already owned by a dedicated detector (seal→DocLayout/red-seal, signature→YOLO11n,
+        // face/barcode→Apple Vision). Mirrors oracle: YOLOWorld only runs when the
+        // detected prompts map to any requested category not covered above.
+        let yoloOwned: Set<String> = ["official_seal", "signature", "face", "qr_code", "barcode"]
+        let needsYolo: Bool = {
+            guard let set = requestedSet else { return config.enableYOLOWorld }
+            if set.isEmpty { return false }
+            return !set.isSubset(of: yoloOwned)
+        }()
+        if config.enableYOLOWorld, needsYolo, let yolo = yoloworld {
             let boxes = (try? yolo.detect(pixels: px, width: w, height: h, conf: config.yoloworldConf)) ?? []
             for b in boxes {
                 guard wants(b.category) else { continue }
