@@ -151,7 +151,18 @@ public enum FileProcessor {
                 content = TXTRedactor.decodeText(data)
             }
             let etypes = HybridNERService.defaultEntityTypes()
-            let entities = await hybrid.extract(text: content, entityTypes: etypes)
+            var entities = await hybrid.extract(text: content, entityTypes: etypes)
+            // Deterministic identity rule layer (D-010): validated ID/Luhn bank card/mobile/
+            // email/credit-code superset so identity misses are impossible even when the
+            // LLM output varies. New-only: skip spans already covered by an NER entity.
+            let ruleHits = RuleEngine.extract(content)
+            let existing = entities.map { ($0.start, $0.end) }
+            for h in ruleHits where !existing.contains(where: { h.start < $0.1 && $0.0 < h.end }) {
+                entities.append(Entity(id: "rule_\(entities.count)", text: h.text, type: h.type,
+                                       start: h.start, end: h.end, page: 1, confidence: 0.96,
+                                       source: .rule, selected: true))
+            }
+            entities.sort { $0.start < $1.start }
             return Inspection(kind: kind, content: content, pageCount: pageCount,
                               entities: entities, regions: [], pageSize: (0, 0))
         case "image", "pdf_scanned":

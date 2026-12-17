@@ -72,6 +72,7 @@ final class AppModel: ObservableObject {
     private var ocrHasService: OcrHasNerService?
     private var sealDetector: DocLayoutSealDetector?
     private var visualPipeline: VisualPipeline?
+    private var activeRunner: BatchRunner?
 
     init() {
         selectedTypeIDs = Set(HybridNERService.defaultEntityTypes().map { $0.id })
@@ -105,8 +106,9 @@ final class AppModel: ObservableObject {
         let outDir = (FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())).appendingPathComponent("RedactionEverything/输出", isDirectory: true)
         try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+        let runner = BatchRunner(store: .shared)
+        activeRunner = runner
         Task.detached { [weak self] in
-            let runner = BatchRunner(store: .shared)
             let result = await runner.run(job: job, retryFailed: retryFailed) { item in
                 var item = item
                 do {
@@ -131,13 +133,14 @@ final class AppModel: ObservableObject {
                 self?.jobs = BatchStore.shared.all()
                 self?.activeJobID = result.id
                 self?.batchRunning = false
+                self?.activeRunner = nil
                 self?.statusMessage = "批量完成: \(result.doneCount)/\(result.items.count)"
             }
         }
     }
 
     func cancelBatch() {
-        // BatchRunner cancel is per-run; set flag via a fresh runner is not shared — mark job cancelled.
+        activeRunner?.cancel()
         if let id = activeJobID, var job = BatchStore.shared.job(id) {
             job.cancelled = true
             BatchStore.shared.upsert(job)

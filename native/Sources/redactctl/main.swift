@@ -497,22 +497,30 @@ func cmdBench(_ args: [String]) throws {
         yoloworldModel: modelsDir + "/yoloworld_v2_640_40p_nms.mlmodelc",
         yoloworldPrompts: "native/models/vision/yoloworld_prompts.json",
         docLayoutModel: "backend/models/vision/pp_doclayoutv3/PP-DocLayoutV3.onnx")
-    // warmup
+    // warmup: 2 pages through the full pipeline (concurrently) so Metal kernels,
+    // CoreML/ORT sessions are compiled/loaded once (app startup behavior).
+    let pageCount = try pdfiumPageCount(data: pdfData)
     let tWarm = Date()
     _ = runSync { () async -> Int in
-        do {
-            let bmp = try pdfiumRenderPage(data: pdfData, pageIndex: 0, dpi: 150)
-            let res = try VisionOCR.recognize(cgImage: NativeScannedPipeline.cgImagePub(from: bmp)!, config: { var c = OCRConfig(); c.includeChars = true; return c }())
-            if !noNer { _ = await ocrSvc.analyze(blockTexts: res.boxes.map { $0.text }) }
-            if !noVisual { _ = vp.detect(pixels: NativeVisualPipeline.rgba(from: bmp), width: bmp.width, height: bmp.height, categories: ["official_seal", "signature"]) }
-            return res.boxes.count
-        } catch {
-            FileHandle.standardError.write(Data("bench warmup error: \(error)\n".utf8))
-            return 0
+        await withTaskGroup(of: Int.self) { group in
+            for idx in 0..<min(2, pageCount) {
+                group.addTask {
+                    do {
+                        let bmp = try pdfiumRenderPage(data: pdfData, pageIndex: idx, dpi: 150)
+                        guard let cg = NativeScannedPipeline.cgImagePub(from: bmp),
+                              let res = try? VisionOCR.recognize(cgImage: cg, config: { var c = OCRConfig(); c.includeChars = true; return c }()) else { return 0 }
+                        if !noNer { _ = await ocrSvc.analyze(blockTexts: res.boxes.map { $0.text }) }
+                        if !noVisual { _ = vp.detect(pixels: NativeVisualPipeline.rgba(from: bmp), width: bmp.width, height: bmp.height, categories: ["official_seal", "signature"]) }
+                        return res.boxes.count
+                    } catch { return 0 }
+                }
+            }
+            var sum = 0
+            for await n in group { sum += n }
+            return sum
         }
     }
     let warmMs = Date().timeIntervalSince(tWarm) * 1000
-    let pageCount = try pdfiumPageCount(data: pdfData)
     var walls: [Double] = []
     var stageAcc: [(render: Double, ocr: Double, ner: Double, vis: Double)] = []
     let ocrCfg: OCRConfig = { var c = OCRConfig(); c.includeChars = true; return c }()
@@ -574,8 +582,8 @@ func cmdBench(_ args: [String]) throws {
         "pages": pageCount, "concurrency": concurrency, "runs": runs,
         "wall_s": walls.map { ($0 * 1000).rounded() / 1000 },
         "warmup_ms": warmMs.rounded(), "boot_ms": (Date().timeIntervalSince(tBoot) * 1000).rounded(),
-        "phase_ms": ["render": avg(\.render).rounded(), "ocr": avg(\.ocr).rounded(),
-                      "ner": avg(\.ner).rounded(), "visual": avg(\.vis).rounded()]
+        "avg_page_ms": ["render": avg(\.render).rounded(), "ocr": avg(\.ocr).rounded(),
+                        "ner": avg(\.ner).rounded(), "visual": avg(\.vis).rounded()]
     ]
     let out = try JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys])
     if outPath.isEmpty { print(String(decoding: out, as: UTF8.self)) }
