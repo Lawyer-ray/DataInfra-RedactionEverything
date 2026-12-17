@@ -4,11 +4,14 @@
 >
 > 产物目录：`native/spikes/ocr/`
 > - `Package.swift`、`Sources/VisionOCRSpike/{VisionOCR.swift,App.swift}` — SwiftPM 可执行 target
-> - `results_python.json` — Python sidecar `POST /structure` 参考输出（10 页）
-> - `results_swift.json` — Swift CVPixelBuffer 路径输出 + benchmark + memory
-> - `compare_report.json` — 逐页对比明细
+> - `results_python.json` — Python sidecar `POST /structure` 参考输出（10 页，**不入库**，可重新生成）
+> - `results_swift.json` — Swift CVPixelBuffer 路径输出 + benchmark + memory（**不入库**，可重新生成）
+> - `compare_report.json` — 逐页对比明细（**不入库**，可重新生成）
 > - `fetch_python_results.py`、`compare_results.py` — stdlib-only 复现脚本
 > - `run_stdout.txt`、`time_l.txt` — 最终一次运行的 stdout / `/usr/bin/time -l` 原始记录
+>
+> 上述三个 JSON 为 spike 运行输出，已加入 `.gitignore`；需要时按 §2 命令重跑 `fetch_python_results.py`、
+> `VisionOCRSpike`（写 `results_swift.json`）与 `compare_results.py` 即可。
 
 ---
 

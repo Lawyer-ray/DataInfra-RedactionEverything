@@ -164,5 +164,33 @@ native/spikes/*/.venv*/
 native/spikes/*/vendor/
 native/ThirdParty/ort/
 
-# Native: compiled CoreML model bundles (deterministic from .mlpackage via scripts/compile-models.sh)
+# Native: CoreML model weights/bundles. All .mlpackage (incl. weight.bin) are generated
+# by native/scripts/convert_coreml_models.py from backend/models/vision sources, then
+# compiled via scripts/compile-models.sh. Only yoloworld_prompts.json stays tracked.
 native/models/vision/compiled/
+native/models/vision/*.mlpackage/
+
+# Native: spike model weights / intermediates / downloaded SDKs (reproducible, never commit)
+native/spikes/coreml/models/
+native/spikes/coreml/artifacts/
+native/spikes/coreml/ort-fallback/onnxruntime-osx-arm64-*/
+native/spikes/coreml/ort-fallback/*.tgz
+native/spikes/coreml/ort-fallback/test_ort
+native/spikes/coreml/ort-fallback/test_ort_swift
+native/spikes/coreml/ort-fallback/ORTModule/onnxruntime_c_api.h
+
+# Native: spike run outputs and ad-hoc generated corpus files
+native/corpus/text_contract.pdf
+native/spikes/ocr/results_python.json
+native/spikes/ocr/results_swift.json
+native/spikes/ocr/compare_report.json
+native/spikes/llm/metrics_*.json
+native/spikes/llm/applied_template.json
+native/spikes/llm/reference_http.json
+native/spikes/llm/server_props.json
+native/spikes/llm/output_inprocess.txt
+native/spikes/llm/prompt_inprocess.txt
+native/spikes/llm/prompt.txt
+native/spikes/llm/bank_line.txt
+native/spikes/llm/footprint.txt
+native/spikes/llm/pid.txt

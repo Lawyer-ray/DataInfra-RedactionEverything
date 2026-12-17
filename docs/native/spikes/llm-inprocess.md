@@ -58,7 +58,7 @@ clang++ -O2 -std=c++17 -I/tmp/llama.cpp/include -I/tmp/llama.cpp/ggml/include \
 - `native/spikes/llm/has_ner.cpp`：解析参数 → `llama_backend_init()` → `llama_model_load_from_file()`（`n_gpu_layers=99`）→ 构造 NER prompt → `llama_model_chat_template()` + `llama_chat_apply_template(..., add_ass=true)` → 追加 `<think>\n\n</think>\n\n` → `llama_tokenize(..., add_special=true)` → `llama_init_from_model`（`n_ctx=8192`、`n_batch=2048`、`n_threads=6/6`、`type_k/type_v=Q8_0`、Flash Attention on，对齐运行中的 llama-server 参数）→ `llama_process(DECODE)` prefill → `llama_sampler_init_greedy()` 逐 token 贪心解码 → 遇 EOG（`llama_vocab_is_eog`）或 `max_tokens` 停。
 - `native/spikes/llm/build.sh`：可复现构建脚本。
 - `native/spikes/llm/compare_oracle.py`：解析输出 JSON 并与 oracle 的 `(type, text)` 集合对拍。
-- 产物：`native/spikes/llm/metrics_*.json`、`output_inprocess.txt`、`prompt_inprocess.txt`、`reference_http.json`、`server_props.json`、`applied_template.json`。
+- 产物（均为本地运行输出，**不入库**，已 `.gitignore`）：`native/spikes/llm/metrics_*.json`、`output_inprocess.txt`、`prompt_inprocess.txt`、`reference_http.json`、`server_props.json`、`applied_template.json`、`bank_line.txt`、`footprint.txt`、`pid.txt`。按 §1.4 命令重跑即可再生成。
 
 ### 1.3 Prompt 保真度
 

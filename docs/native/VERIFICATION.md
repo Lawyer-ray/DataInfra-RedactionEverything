@@ -29,7 +29,7 @@ python3 native/oracle/diff_golden.py native/corpus/golden/text_contract.oracle.j
 
 ## V-3 M2 OCR：Swift Vision vs Python sidecar
 
-- CGImage handler 路径（默认）：10/10 页文本逐字一致；单页 25 boxes，`--mode cgimage` 对 `results_python.json` maxgeom 0、maxconf 0（`redactctl ocr --mode oracle`）。
+- CGImage handler 路径（默认）：10/10 页文本逐字一致；单页 25 boxes，`--mode cgimage` 对 `results_python.json`（spike 输出，不入库；按 `docs/native/spikes/swift-vision-ocr.md` §2 重生成）maxgeom 0、maxconf 0（`redactctl ocr --mode oracle`）。
 - CVPixelBuffer(IOSurface) 路径：250 框中 246 一致，4 条各差 1 字（p02/p03/p06/p09 同一长行），conf 差 24 框 → 仅用于 Core ML 输入（DECISIONS D-017）。
 - 内存：spike 路径 10 页峰值 footprint 367–380 MiB（顺序）；并发 4 无稳定收益。
 

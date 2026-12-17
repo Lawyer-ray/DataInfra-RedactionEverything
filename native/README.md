@@ -12,7 +12,11 @@ bash native/scripts/fetch_pdfium.sh      # PDFium chromium/8206 (BSD-3 + third-p
 bash native/scripts/fetch_ort.sh          # ONNX Runtime 1.32.0 macOS arm64 (MIT)
 bash native/scripts/fetch_llama.sh        # llama.cpp v1.2.0 静态库 (GGML_OPENMP=OFF, MIT)
 
-# 2. 编译 Core ML 模型（.mlpackage → .mlmodelc）
+# 2. 转换并编译 Core ML 模型（backend/models/vision → .mlpackage → .mlmodelc）
+#    权重不入库：先确保 backend/models/vision/ 下已有
+#    doc_orientation/inference.onnx、signature_yolo11n.pt、yolov8s-worldv2.pt
+#    （缺失先跑 python backend/scripts/download_mac_vision_models.py，yolov8s-worldv2.pt 需另取）
+native/spikes/coreml/.venv-coreml/bin/python native/scripts/convert_coreml_models.py
 bash native/scripts/compile-models.sh
 
 # 3. 构建 .app（ad-hoc 签名，本地分发）
@@ -59,8 +63,8 @@ cd native && swift test
 native/
 ├── Package.swift
 ├── Sources/RedactionCore|DocIO|OCR|Vision|NER|PDF|Pipeline|App + redactctl + CNER(C++) + CORT(C) + CPDFium(modulemap)
-├── scripts/           fetch_pdfium.sh fetch_ort.sh fetch_llama.sh compile-models.sh build-app.sh
-├── models/vision/     *.mlpackage + compiled/*.mlmodelc（compiled 不入库）+ yoloworld_prompts.json
+├── scripts/           fetch_pdfium.sh fetch_ort.sh fetch_llama.sh convert_coreml_models.py compile-models.sh build-app.sh
+├── models/vision/     *.mlpackage（generated，不入库）+ compiled/*.mlmodelc（不入库）+ yoloworld_prompts.json（入库）
 ├── ThirdParty/        pdfium / ort / llama（vendor，不入库）
 ├── corpus/            确定性合成语料 + golden/*.oracle.json
 ├── oracle/            dev-only oracle 脚本（bench/oracle_dump/diff_golden）

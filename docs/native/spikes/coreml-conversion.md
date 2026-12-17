@@ -37,6 +37,13 @@ Artifacts/dirs (all under `native/spikes/coreml/`):
 `scripts/` (reproducible conversion/eval scripts), `models/` (`.pt` copies, ONNX, `.mlpackage`), `artifacts/`
 (intermediate ONNX/TorchScript/txt_feats), `outputs/*.json` (raw eval JSON), `ort-fallback/` (ORT release).
 
+> **Not tracked in git** (`.gitignore`, reproducible from the scripts here): `models/`, `artifacts/`,
+> `ort-fallback/onnxruntime-osx-arm64-1.32.0/` + `*.tgz` + compiled `test_ort`/`test_ort_swift` +
+> `ORTModule/onnxruntime_c_api.h`. The `.pt` sources live in `backend/models/vision/`
+> (`python backend/scripts/download_mac_vision_models.py`); `yolov8s-worldv2.pt` comes from the
+> backend weights setup. For the app pipeline use `native/scripts/convert_coreml_models.py`
+> (writes the three tracked-config `.mlpackage` to `native/models/vision/`, also untracked).
+
 ---
 
 ## 1. doc_orientation — PP-LCNet_x1_0_doc_ori (`inference.onnx`) — **GO**
@@ -81,7 +88,7 @@ server uses `imgsz=1024`, `conf=0.2`).
 
 ONNX export (`.venv-coreml`):
 ```bash
-YOLO("native/spikes/coreml/models/signature_yolo11n.pt").export(
+YOLO("native/spikes/coreml/models/signature_yolo11n.pt").export(   # copy of backend/models/vision/signature_yolo11n.pt
   format="onnx", imgsz=1024, opset=17, simplify=False, nms=False, device="cpu")
 ```
 → `models/signature_yolo11n_1024.onnx` (10.83 MB; opset 17, IR 8, 355 nodes; input `images` `[1,3,1024,1024]`;
@@ -90,7 +97,7 @@ Resize/Div/Slice/Sub/Shape/Gather).
 
 Core ML (ultralytics 8.4.236 exporter in `.venv-coreml`, `coremltools 9.0`):
 ```python
-m = YOLO("native/spikes/coreml/models/signature_yolo11n.pt")
+m = YOLO("native/spikes/coreml/models/signature_yolo11n.pt")   # copy of backend/models/vision/signature_yolo11n.pt
 m.export(format="coreml", imgsz=1024, nms=False, device="cpu")  # raw FP32, output renamed var_1222
 m.export(format="coreml", imgsz=1024, nms=True,  device="cpu")  # NMS pipeline, FP16 (quantize=16)
 ```
@@ -138,7 +145,7 @@ Custom unknown labels are passed through as raw prompt strings (open vocabulary)
 ONNX export (`.venv-coreml`, cached CLIP, 40 prompts; prompt order saved in
 `outputs/yoloworld_prompts.json`, features in `artifacts/yoloworld_txt_feats_40.npy`):
 ```python
-m = YOLOWorld("native/spikes/coreml/models/yolov8s-worldv2.pt")
+m = YOLOWorld("native/spikes/coreml/models/yolov8s-worldv2.pt")   # copy of backend/models/vision/yolov8s-worldv2.pt
 m.model.set_classes(prompts, cache_clip_model=True)   # 23.3 s incl CLIP load/encode; txt_feats (1,40,512)
 m.model.names = {i: p for i, p in enumerate(prompts)}
 m.export(format="onnx", imgsz=640, opset=17, simplify=False, nms=False, device="cpu")
@@ -234,7 +241,8 @@ Homebrew: `brew info onnxruntime` → stable **1.32.0**, bottled (`arm64_tahoe` 
   `include/coreml_provider_factory.h`, `include/cpu_provider_factory.h`, `lib/cmake/onnxruntime/*.cmake`,
   `lib/pkgconfig/libonnxruntime.pc`, `testdata/libcustom_op_library.dylib`.
 
-C++ validation (compiled & ran in `native/spikes/coreml/ort-fallback/`):
+C++ validation (compiled & ran in `native/spikes/coreml/ort-fallback/`; the ORT release itself is untracked —
+fetch it with `bash native/scripts/fetch_ort.sh` and extract under `native/spikes/coreml/ort-fallback/onnxruntime-osx-arm64-1.32.0/`, then copy `include/onnxruntime_c_api.h` to `ORTModule/`):
 ```bash
 clang++ -std=c++17 -O2 test_ort.cc -I$DIR/include -L$DIR/lib -lonnxruntime \
   -Wl,-rpath,$PWD/$DIR/lib -o test_ort
