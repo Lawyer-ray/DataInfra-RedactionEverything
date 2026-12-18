@@ -48,9 +48,15 @@ FAST_FIRST_ENABLED = _env_flag("LOCATE_ANYTHING_FAST_FIRST", "1")
 VALID_GENERATION_MODES = {"fast", "hybrid", "slow"}
 
 # Smallest image side the adaptive-OOM retry will downscale to before giving up.
-ADAPTIVE_SIDE_FLOOR = 640
+ADAPTIVE_SIDE_FLOOR = int(os.environ.get("LOCATE_ANYTHING_ADAPTIVE_SIDE_FLOOR", "640"))
 # Descending candidate image sides tried on CUDA OOM (largest -> smallest).
-ADAPTIVE_SIDE_LADDER = [2048, 1920, 1792, 1600, 1536, 1280, 1024]
+# Extra low sides (below 1024) are opt-in via env — the 8GB Pascal profile needs
+# them so an OOM at 640 can fall back to 512/448 instead of failing the request.
+ADAPTIVE_SIDE_LADDER = [2048, 1920, 1792, 1600, 1536, 1280, 1024] + [
+    int(part)
+    for part in os.environ.get("LOCATE_ANYTHING_ADAPTIVE_EXTRA_SIDES", "").split(",")
+    if part.strip().isdigit()
+]
 # Cap on tokens the vLLM LM generates per detection completion.
 VLLM_MAX_TOKENS = 512
 # Network timeout (seconds) for a single vLLM completion request.

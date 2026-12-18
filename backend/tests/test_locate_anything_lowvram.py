@@ -95,3 +95,25 @@ def test_validate_4bit_device_rejects_missing_cuda():
     error = validate_4bit_device("cuda", False)
     assert error is not None
     assert "cuda" in error.lower()
+
+
+def test_adaptive_image_sides_default_behavior(monkeypatch):
+    from scripts import locate_anything_server as server
+
+    monkeypatch.setattr(server, "ADAPTIVE_SIDE_FLOOR", 640)
+    monkeypatch.setattr(server, "DEFAULT_MIN_SIDE", 1280)
+    monkeypatch.setattr(server, "ADAPTIVE_SIDE_LADDER", [2048, 1920, 1792, 1600, 1536, 1280, 1024])
+    assert server._adaptive_image_sides(1408) == [1408, 1280]
+
+
+def test_adaptive_image_sides_pascal_profile_downscales_below_640(monkeypatch):
+    from scripts import locate_anything_server as server
+
+    monkeypatch.setattr(server, "ADAPTIVE_SIDE_FLOOR", 384)
+    monkeypatch.setattr(server, "DEFAULT_MIN_SIDE", 384)
+    monkeypatch.setattr(
+        server,
+        "ADAPTIVE_SIDE_LADDER",
+        [2048, 1920, 1792, 1600, 1536, 1280, 1024, 896, 768, 576, 512, 448, 384],
+    )
+    assert server._adaptive_image_sides(640) == [640, 576, 512, 448, 384]

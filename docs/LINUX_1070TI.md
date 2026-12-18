@@ -165,7 +165,7 @@ curl -s http://127.0.0.1:8000/health/services      # 后端：all_online === tru
 
 | 症状 | 调整 |
 |---|---|
-| 启动/请求视觉时 CUDA OOM | `--skip-vision`；或 `LOCATE_ANYTHING_MAX_IMAGE_SIDE=640`（≤768）、`LOCATE_ANYTHING_MAX_NEW_TOKENS=1024`；关掉浏览器等桌面应用可腾出 ~0.5–1.5GB |
+| 启动/请求视觉时 CUDA OOM | `--skip-vision`；或 `LOCATE_ANYTHING_MAX_IMAGE_SIDE=640`（≤768）、`LOCATE_ANYTHING_MAX_NEW_TOKENS=1024`；profile 已设 `LOCATE_ANYTHING_MIN_IMAGE_SIDE=384` + `LOCATE_ANYTHING_ADAPTIVE_SIDE_FLOOR=384` + `LOCATE_ANYTHING_ADAPTIVE_EXTRA_SIDES=896,768,576,512,448,384`，640 OOM 时会自动降边（576/512/448/384）重试；关掉浏览器等桌面应用可腾出 ~0.5–1.5GB |
 | 视觉阶段耗时 60–70s | `VISUAL_TILE_RETRY=false`、`VISUAL_EDGE_SEAL_REFINE=false`（默认在 8GB profile 已关）；恢复召回时再打开，代价 +60s/页 |
 | HaS 加载后剩余显存太少 | `HAS_MODEL_PATH=./models/has/has_4.0_0.6B_q4.gguf`、`HAS_LLAMA_CTX_SIZE=4096`、`HAS_LLAMA_PARALLEL_SLOTS=1`（并同步 `HAS_NER_CONTEXT_TOKENS=4096`） |
 | OCR 太慢/吞吐低 | 确认 `curl /health` 里 `runtime_mode=gpu`；保持 `OCR_ALLOW_CPU=0` 不要退回 CPU |
@@ -216,7 +216,8 @@ echo defer+madvise | sudo tee /sys/kernel/mm/transparent_hugepage/defrag
 - **Pascal 无 bf16 / 张量核**：`LOCATE_ANYTHING_DTYPE=float16`、`HAS_TEXT_DEVICE=cuda` 是硬性要求；
   换成 `bfloat16` 会退到软件模拟，慢到不可用。
 - **bnb 4bit 在 sm_61 上只有 fp16 路径**：`bitsandbytes==0.51.0` 是当前验证过的版本，升级前先验证量化加载。
-- **4bit 视觉对显存非常敏感**：`LOCATE_ANYTHING_LOAD_IN_4BIT=1` 必须配合 `LOCATE_ANYTHING_MAX_IMAGE_SIDE=640`
+- **4bit 视觉对显存非常敏感**：`LOCATE_ANYTHING_LOAD_IN_4BIT=1` 必须配合 `LOCATE_ANYTHING_MAX_IMAGE_SIDE=640`、
+  自适应降边（`LOCATE_ANYTHING_ADAPTIVE_SIDE_FLOOR=384` + `LOCATE_ANYTHING_ADAPTIVE_EXTRA_SIDES`）
   和关闭 `VISUAL_TILE_RETRY` 才在 8GB 全栈里稳定；如果桌面/浏览器占了很多显存，建议先 `--skip-vision` 跑 OCR+HaS。
 - **CUDA 版本窗口窄**：Paddle 侧 cu126 wheel、torch 侧 cu126 wheel、llama.cpp 侧 CUDA 12.x（`CMAKE_CUDA_ARCHITECTURES=61`）
   三者都必须保留 sm_61；CUDA 13 已移除 Pascal 支持。
