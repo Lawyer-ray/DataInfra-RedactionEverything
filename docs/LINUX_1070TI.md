@@ -211,6 +211,19 @@ echo defer+madvise | sudo tee /sys/kernel/mm/transparent_hugepage/defrag
 需要长期生效请写入 `/etc/systemd/system/*.service`、`/etc/sysctl.d/99-1070ti.conf` 或
 `/GRUB` 内核参数，不要指望启动器代劳。
 
+## 验证（本机 GTX 1070 Ti）
+
+```bash
+# 后端单测（666 passed / 3 skipped）。注意：请先临时移开仓库根 .env —
+# profile 的 VISUAL_TILE_RETRY=false 会让 tests/test_detect_scheduling_equivalence.py 的 2 个 tile 单测失败（按默认 True 写的）
+mv .env /tmp/env.bak && (cd backend && ../.venv/bin/python -m pytest tests -q -p no:cacheprovider); mv /tmp/env.bak .env
+
+# 前端
+cd frontend && npx vitest run && npm run build
+```
+
+实测：`all_online=true`；文本合同 `ner/hybrid` 1.3–1.5s（17 实体）；1240×900 扫描页 OCR+HaS+视觉（official_seal+signature）约 10.6s（OCR+HaS 2.4s + 视觉 8.2s）。
+
 ## 已知限制
 
 - **Pascal 无 bf16 / 张量核**：`LOCATE_ANYTHING_DTYPE=float16`、`HAS_TEXT_DEVICE=cuda` 是硬性要求；
