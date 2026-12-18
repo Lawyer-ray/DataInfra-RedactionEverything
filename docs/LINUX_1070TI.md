@@ -155,7 +155,7 @@ curl -s http://127.0.0.1:8000/health/services      # 后端：all_online === tru
 |---|---:|---|
 | 文本合同 `ner/hybrid`（1.2KB，17 个实体） | **1.34 s** | HaS q4 + ctx4096 |
 | 1240×900 扫描页 OCR+HaS（无视觉） | **2.4–2.7 s** | OCR 1.5s（PP-StructureV3）+ HaS 1.0s |
-| 整页 OCR+HaS+视觉（official_seal+signature，side 640） | **11.4 s** | OCR+HaS 2.66s + 视觉 8.6s；首请求 after cache trim 后稳定 |
+| 整页 OCR+HaS+视觉（official_seal+signature，side 640） | **8.2 s** | OCR+HaS 2.3s + 视觉 5.8s（`LOCATE_ANYTHING_FAST_FIRST=0` 直接 hybrid，免掉空结果的二次推理） |
 | 视觉单类 `/detect`（side 640，fast） | 2.5–3.7 s | side 768：3.6s/类；side 512：1.7s/类 |
 | llama-server 生成（q4, 0.6B） | prompt ~640 tok/s，gen ~157 tok/s | 6.8s 冷启动加载模型 1.3s |
 | OCR 侧 `PP-StructureV3` 单页 `/structure` | 0.9–1.5 s | 显存 946 MiB |
@@ -167,6 +167,7 @@ curl -s http://127.0.0.1:8000/health/services      # 后端：all_online === tru
 |---|---|
 | 启动/请求视觉时 CUDA OOM | `--skip-vision`；或 `LOCATE_ANYTHING_MAX_IMAGE_SIDE=640`（≤768）、`LOCATE_ANYTHING_MAX_NEW_TOKENS=1024`；profile 已设 `LOCATE_ANYTHING_MIN_IMAGE_SIDE=384` + `LOCATE_ANYTHING_ADAPTIVE_SIDE_FLOOR=384` + `LOCATE_ANYTHING_ADAPTIVE_EXTRA_SIDES=896,768,576,512,448,384`，640 OOM 时会自动降边（576/512/448/384）重试；关掉浏览器等桌面应用可腾出 ~0.5–1.5GB |
 | 视觉阶段耗时 60–70s | `VISUAL_TILE_RETRY=false`、`VISUAL_EDGE_SEAL_REFINE=false`（默认在 8GB profile 已关）；恢复召回时再打开，代价 +60s/页 |
+| 视觉未命中类目多花 ~2.6s | `LOCATE_ANYTHING_FAST_FIRST=0`（直接用 hybrid，实测 visual 8.2→5.8s，结果一致） |
 | HaS 加载后剩余显存太少 | `HAS_MODEL_PATH=./models/has/has_4.0_0.6B_q4.gguf`、`HAS_LLAMA_CTX_SIZE=4096`、`HAS_LLAMA_PARALLEL_SLOTS=1`（并同步 `HAS_NER_CONTEXT_TOKENS=4096`） |
 | OCR 太慢/吞吐低 | 确认 `curl /health` 里 `runtime_mode=gpu`；保持 `OCR_ALLOW_CPU=0` 不要退回 CPU |
 | 启动后首次请求极慢 | 首次请求会触发 allocator/cuDNN 预热（数秒）；8GB 下建议保留 `LINUX_SKIP_WARMUP=1`（启动期 warmup 在显存最紧时容易 OOM 重试） |
@@ -222,7 +223,7 @@ mv .env /tmp/env.bak && (cd backend && ../.venv/bin/python -m pytest tests -q -p
 cd frontend && npx vitest run && npm run build
 ```
 
-实测：`all_online=true`；文本合同 `ner/hybrid` 1.3–1.5s（17 实体）；1240×900 扫描页 OCR+HaS+视觉（official_seal+signature）约 10.6s（OCR+HaS 2.4s + 视觉 8.2s）。
+实测：`all_online=true`；文本合同 `ner/hybrid` 1.3–1.5s（17 实体）；1240×900 扫描页 OCR+HaS+视觉（official_seal+signature）约 8.2s（OCR+HaS 2.3s + 视觉 5.8s）。
 
 ## 已知限制
 
