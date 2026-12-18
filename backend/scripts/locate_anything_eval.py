@@ -47,6 +47,58 @@ TASK_PROMPTS = {
 }
 
 
+_FALSE_ENV_VALUES = {"", "0", "false", "no", "off"}
+_PASCAL_MAX_CAPABILITY_MAJOR_EXCLUSIVE = 8
+
+
+def _env_flag(name: str, default: str = "0") -> bool:
+    return _flag_in_env(os.environ, name, default)
+
+
+def _flag_in_env(env: dict[str, str], name: str, default: str = "0") -> bool:
+    return str(env.get(name, default)).strip().lower() not in _FALSE_ENV_VALUES
+
+
+def build_quantization_kwargs(env: dict[str, str]) -> dict[str, Any] | None:
+    """Parse bitsandbytes 4-bit env switches; None keeps the unchanged fp16/bf16 load."""
+    if not _flag_in_env(env, "LOCATE_ANYTHING_LOAD_IN_4BIT", "0"):
+        return None
+    quant_type = str(env.get("LOCATE_ANYTHING_4BIT_QUANT_TYPE", "nf4")).strip().lower() or "nf4"
+    double_quant = _flag_in_env(env, "LOCATE_ANYTHING_4BIT_DOUBLE_QUANT", "1")
+    return {"quant_type": quant_type, "double_quant": double_quant}
+
+
+def validate_4bit_device(device: str, cuda_available: bool) -> str | None:
+    """4-bit bitsandbytes loading only works on CUDA; return an error message or None."""
+    if device != "cuda":
+        return f"LOCATE_ANYTHING_LOAD_IN_4BIT requires LOCATE_ANYTHING_DEVICE=cuda, got device={device!r}"
+    if not cuda_available:
+        return "LOCATE_ANYTHING_LOAD_IN_4BIT requires CUDA, but torch.cuda.is_available() is False"
+    return None
+
+
+def resolve_effective_dtype_name(
+    device: str,
+    dtype_name: str,
+    capability_major: int | None,
+    allow_bf16: bool,
+) -> tuple[str, str | None]:
+    """Pre-Ampere GPUs (Pascal sm_61) have no native bf16; fall back to float16."""
+    if (
+        device == "cuda"
+        and dtype_name == "bfloat16"
+        and capability_major is not None
+        and capability_major < _PASCAL_MAX_CAPABILITY_MAJOR_EXCLUSIVE
+        and not allow_bf16
+    ):
+        warning = (
+            f"CUDA compute capability {capability_major}.x has no native bfloat16 support; "
+            "using float16 instead (set LOCATE_ANYTHING_ALLOW_BF16_UNSUPPORTED=1 to keep bfloat16)"
+        )
+        return "float16", warning
+    return dtype_name, None
+
+
 @dataclass(frozen=True)
 class PageImage:
     source: Path
@@ -258,17 +310,63 @@ class LocateAnythingWorker:
                 # running a 3B model on CPU.
                 raise RuntimeError("LocateAnything requires CUDA, but torch.cuda.is_available() is False")
             self.device = "cuda"
-        self.dtype = getattr(torch, dtype_name)
+        quant_kwargs = build_quantization_kwargs(dict(os.environ))
+        if quant_kwargs is not None:
+            device_error = validate_4bit_device(self.device, bool(torch.cuda.is_available()))
+            if device_error:
+                raise RuntimeError(device_error)
+
+        capability_major: int | None = None
+        if self.device == "cuda":
+            try:
+                capability_major = int(torch.cuda.get_device_capability(0)[0])
+            except Exception as exc:
+                print(f"[model] could not query CUDA capability: {exc}", flush=True)
+        effective_dtype_name, dtype_warning = resolve_effective_dtype_name(
+            self.device,
+            dtype_name,
+            capability_major,
+            allow_bf16=_env_flag("LOCATE_ANYTHING_ALLOW_BF16_UNSUPPORTED", "0"),
+        )
+        if dtype_warning:
+            print(f"[model] WARNING: {dtype_warning}", flush=True)
+        self.dtype = getattr(torch, effective_dtype_name)
         resolved = self._resolve_model(model_path, backend)
-        print(f"[model] loading {resolved} on {self.device} dtype={dtype_name}", flush=True)
+        print(
+            f"[model] loading {resolved} on {self.device} dtype={effective_dtype_name}",
+            flush=True,
+        )
+        if quant_kwargs is not None:
+            print(
+                f"[model] 4bit=on quant_type={quant_kwargs['quant_type']} "
+                f"double_quant={quant_kwargs['double_quant']}",
+                flush=True,
+            )
         self.tokenizer = AutoTokenizer.from_pretrained(resolved, trust_remote_code=True)
         self.processor = AutoProcessor.from_pretrained(resolved, trust_remote_code=True)
         self._install_transformers5_compat(resolved)
-        self.model = AutoModel.from_pretrained(
-            resolved,
-            torch_dtype=self.dtype,
-            trust_remote_code=True,
-        ).to(self.device).eval()
+        if quant_kwargs is not None:
+            from transformers import BitsAndBytesConfig
+
+            quantization_config = BitsAndBytesConfig(
+                load_in_4bit=True,
+                bnb_4bit_quant_type=quant_kwargs["quant_type"],
+                bnb_4bit_compute_dtype=self.dtype,
+                bnb_4bit_use_double_quant=quant_kwargs["double_quant"],
+            )
+            self.model = AutoModel.from_pretrained(
+                resolved,
+                quantization_config=quantization_config,
+                device_map={"": 0},
+                trust_remote_code=True,
+            ).eval()
+            torch.cuda.empty_cache()
+        else:
+            self.model = AutoModel.from_pretrained(
+                resolved,
+                torch_dtype=self.dtype,
+                trust_remote_code=True,
+            ).to(self.device).eval()
 
     @staticmethod
     def _resolve_model(model_path: str, backend: str) -> str:
