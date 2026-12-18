@@ -121,6 +121,18 @@ npm run stop
 
 If WSL localhost forwarding is unavailable, the startup script automatically uses the WSL IP for vLLM/OCR services so frontend service detection does not incorrectly report them as offline. Model services should stay on GPU/CUDA; if `/health/services` reports CPU fallback risk for any critical model, fix the runtime before processing files.
 
+### Native Ubuntu + NVIDIA GTX 1070 Ti (8GB)
+
+On Ubuntu, use the 1070 Ti profile (`paddlepaddle-gpu` cu126 + llama.cpp `llama-server` + bitsandbytes 4-bit visual features; `--skip-vision` runs OCR + HaS only):
+
+```bash
+cp .env.1070ti.example .env
+npm run dev:1070ti          # or npm run dev (Linux dispatches automatically)
+npm run stop:1070ti
+```
+
+Full one-time setup, VRAM budget, and measured latencies: [docs/LINUX_1070TI.md](./docs/LINUX_1070TI.md).
+
 ### WSL Model Service Environment (one-time setup)
 
 `npm run dev` runs the model services inside WSL and requires three values in `.env` (see [`.env.example`](./.env.example)): `VENV_DIR`, `VLLM_VENV_DIR`, and `HAS_TEXT_HF_MODEL_PATH`. Create the two WSL virtual environments once (vLLM's Torch/CUDA stack conflicts with Paddle/PaddleX, so they must stay separate):

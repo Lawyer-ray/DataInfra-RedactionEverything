@@ -179,7 +179,9 @@ function findLlamaServer() {
   const candidates = [
     configured,
     path.join(os.homedir(), '.cache', 'datainfra-redaction', 'llama.cpp', 'llama-server'),
+    path.join(os.homedir(), '.cache', 'datainfra-redaction', 'llama.cpp', 'bin', 'llama-server'),
     path.join(repoRoot, 'tools', 'llama.cpp', 'llama-server'),
+    path.join(repoRoot, 'tools', 'llama.cpp', 'bin', 'llama-server'),
   ].filter(Boolean);
   for (const candidate of candidates) {
     if (path.isAbsolute(candidate) && existsSync(candidate)) return candidate;
@@ -202,7 +204,7 @@ function findLlamaServer() {
 function llamaServerEnv(binPath) {
   const binDir = path.dirname(binPath);
   const extraDirs = [binDir];
-  for (const relative of ['lib', 'cudart/lib', 'build/lib']) {
+  for (const relative of ['lib', 'cudart/lib', 'build/lib', path.join('..', 'lib'), path.join('..', 'cudart', 'lib')]) {
     const dir = path.join(binDir, relative);
     if (existsSync(dir)) extraDirs.push(dir);
   }

@@ -134,6 +134,18 @@ npm run stop
 
 若 WSL localhost 端口转发不可用，启动脚本会自动改用 WSL IP 访问 vLLM/OCR 服务，避免前端把它们误报为离线。模型服务应保持在 GPU/CUDA 上；如果 `/health/services` 对任一关键模型报告 CPU 回退风险，请先修复运行时再处理文件。
 
+### Ubuntu + NVIDIA GTX 1070 Ti (8GB) 原生启动
+
+Ubuntu 上可直接用 1070 Ti 专用 profile（`paddlepaddle-gpu` cu126 + llama.cpp `llama-server` + bitsandbytes 4bit 视觉，`--skip-vision` 可只跑 OCR+HaS）：
+
+```bash
+cp .env.1070ti.example .env
+npm run dev:1070ti          # 或 npm run dev（Linux 会自动分派）
+npm run stop:1070ti
+```
+
+完整的一次性准备（三个 venv、cu126 wheel、llama.cpp 编译、模型下载）、显存预算与实测耗时见 [docs/LINUX_1070TI.md](./docs/LINUX_1070TI.md)。
+
 ### WSL 模型服务环境准备（一次性）
 
 `npm run dev` 在 WSL 内运行模型服务，需要 `.env` 中的三个必填项（见 [`.env.example`](./.env.example)）：`VENV_DIR`、`VLLM_VENV_DIR`、`HAS_TEXT_HF_MODEL_PATH`。先在 WSL 内创建两个虚拟环境（vLLM 的 Torch/CUDA 栈与 Paddle/PaddleX 冲突，必须分开装）：
