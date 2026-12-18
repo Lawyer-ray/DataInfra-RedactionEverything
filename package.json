@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "stop": "node scripts/stop-dev.mjs",
+    "dev:1070ti": "node scripts/dev-linux-1070ti.mjs",
+    "stop:1070ti": "node scripts/stop-linux-1070ti.mjs",
     "frontend:dev": "npm --prefix frontend run dev"
   },
   "engines": {

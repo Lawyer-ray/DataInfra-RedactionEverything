@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const ports = [3000, 8000, 8080, 8082, 8090, 8091, 8118];
 
@@ -59,6 +61,11 @@ if (process.platform === 'win32') {
       '$targets | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }',
     ].join('\n'),
   ]);
+} else if (process.platform === 'linux') {
+  // Linux has its own native launcher (scripts/dev-linux-1070ti.mjs); let it
+  // own the cleanup so the two stay in sync.
+  const stopScript = path.join(path.dirname(fileURLToPath(import.meta.url)), 'stop-linux-1070ti.mjs');
+  spawnSync(process.execPath, [stopScript, ...process.argv.slice(2)], { stdio: 'inherit' });
 } else {
   run('bash', [
     '-lc',

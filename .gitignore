@@ -11,6 +11,7 @@ __pycache__/
 !.env.example
 !.env.production.example
 !.env.mac.example
+!.env.1070ti.example
 .venv/
 .venv-ocr/
 .venv-vision/

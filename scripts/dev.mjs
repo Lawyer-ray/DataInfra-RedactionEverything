@@ -496,6 +496,20 @@ async function main() {
     });
     process.exit(exitCode);
   }
+  if (process.platform === 'linux') {
+    const linuxScript = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dev-linux-1070ti.mjs');
+    const child = spawn(process.execPath, [linuxScript, ...process.argv.slice(2)], {
+      cwd: repoRoot,
+      env: process.env,
+      stdio: 'inherit',
+    });
+    children.push(child);
+    const exitCode = await new Promise((resolve) => {
+      child.on('exit', (code, signal) => resolve(code ?? (signal ? 1 : 0)));
+      child.on('error', () => resolve(1));
+    });
+    process.exit(exitCode);
+  }
   if (process.platform !== 'win32') {
     throw new PublicStartupError('platform');
   }
