@@ -1,5 +1,5 @@
 ﻿// Copyright 2026 DataInfra-RedactionEverything Contributors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import React from 'react';
 import { ArrowLeft, ArrowRight, RotateCcw, Search, ShieldCheck, X } from 'lucide-react';

@@ -1,5 +1,5 @@
 // Copyright 2026 DataInfra-RedactionEverything Contributors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
 
 import { StructuredMetricStrip, StructuredWorkflowPanel } from '../components/overview-cards';
 import { StructuredFrame } from '../components/structured-frame';
