@@ -29,6 +29,24 @@ struct RedactionOutcome {
     var outputName: String = "redacted.txt"
 }
 
+
+/// Sidebar collapse state lives outside AppModel so a 60fps width animation does
+/// NOT invalidate the whole ObservableObject tree every frame (root-only publishing
+/// made every page re-layout per frame; the start page dropped to ~30fps).
+@MainActor
+final class SidebarState: ObservableObject {
+    @Published var collapsed: Bool
+    static let storageKey = "redaction_sidebar_collapsed"
+    init() {
+        let d = UserDefaults.standard
+        collapsed = d.object(forKey: Self.storageKey) != nil ? d.bool(forKey: Self.storageKey) : false
+    }
+    func toggle() {
+        collapsed.toggle()
+        UserDefaults.standard.set(collapsed, forKey: Self.storageKey)
+    }
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     enum Page: String { case start, single, batch, structured, jobs, history, settings, settingsPreset }
@@ -116,7 +134,6 @@ final class AppModel: ObservableObject {
     @Published var ocrReady: Bool = true
     @Published var gpuUsedGB: Double = 0
     @Published var gpuTotalGB: Double = 0
-    @Published var sidebarCollapsed: Bool = false
     @Published var themeDark: Bool = false
     @Published var lang: L.Lang = .zh
     @Published var engineError: String = ""
@@ -145,9 +162,6 @@ final class AppModel: ObservableObject {
         // Persisted UI prefs (mirror frontend localStorage keys)
         if let t = UserDefaults.standard.string(forKey: "redaction_theme_v1"), t == "dark" { themeDark = true }
         if let l = UserDefaults.standard.string(forKey: "redaction_lang_v1"), l == "en" { lang = .en }
-        if UserDefaults.standard.object(forKey: "redaction_sidebar_collapsed") != nil {
-            sidebarCollapsed = UserDefaults.standard.bool(forKey: "redaction_sidebar_collapsed")
-        }
         L.set(lang)
         applyAppearance()
         // Shared engines point at resolved model paths
@@ -350,11 +364,6 @@ final class AppModel: ObservableObject {
         objectWillChange.send()
     }
 
-    func toggleSidebar() {
-        sidebarCollapsed.toggle()
-        UserDefaults.standard.set(sidebarCollapsed, forKey: "redaction_sidebar_collapsed")
-    }
-
     // MARK: - Local service health (real, no fake dots)
 
     /// Query Metal/IOAccelerator unified-memory usage + hw.memsize, mirroring
@@ -380,8 +389,13 @@ final class AppModel: ObservableObject {
             var v: Int64 = 0
             if sysctlbyname("hw.memsize", &v, &size, nil, 0) == 0 { total = v }
         }
-        gpuUsedGB = Double(used) / 1_073_741_824.0
-        gpuTotalGB = Double(total) / 1_073_741_824.0
+        // Only publish when the displayed value actually changes: this timer fires every
+        // 3s unconditionally, and each unconditional @Published write invalidated the whole
+        // view tree (an occasional dropped frame in the sidebar animation).
+        let usedGB = (Double(used) / 1_073_741_824.0 * 10).rounded() / 10
+        let totalGB = Double(total) / 1_073_741_824.0
+        if usedGB != gpuUsedGB { gpuUsedGB = usedGB }
+        if totalGB != gpuTotalGB { gpuTotalGB = totalGB }
     }
 
     /// Load the in-process NER engine + vision pipeline once (called at launch and before use).

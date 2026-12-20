@@ -11,14 +11,18 @@ import RedactionNER
 /// Result stage = black hero banner + compare view + mapping rail.
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var sidebar: SidebarState
 
     var body: some View {
         HStack(spacing: 0) {
-            if !model.sidebarCollapsed {
-                SidebarView()
-                    .frame(width: 210)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
-            }
+            // Sidebar collapse state lives in its own SidebarState (not AppModel) so the
+            // animation doesn't republish to every view observing the model. The sidebar body
+            // stays mounted at a fixed 210pt content width and is clipped while its HStack
+            // slot animates 210 <-> 0.
+            SidebarView()
+                .frame(width: 210, alignment: .leading)
+                .frame(width: sidebar.collapsed ? 0 : 210, alignment: .leading)
+                .clipped()
             Divider().overlay(DS.border)
             VStack(spacing: 0) {
                 AppHeaderView()
@@ -27,8 +31,8 @@ struct ContentView: View {
             }
             .background(DS.background)
         }
+        .animation(.easeInOut(duration: 0.18), value: sidebar.collapsed)
         .background(DS.shellBg)
-        .animation(.easeInOut(duration: 0.18), value: model.sidebarCollapsed)
         .sheet(isPresented: $model.showModelSetup) { ModelSetupSheet() }
     }
 
@@ -190,6 +194,7 @@ struct SidebarView: View {
 
 struct AppHeaderView: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var sidebar: SidebarState
     @State private var search = ""
 
     private var pageTitle: String {
@@ -210,7 +215,7 @@ struct AppHeaderView: View {
     var body: some View {
         HStack(spacing: 10) {
             // sidebar trigger (collapsible, mirrors SidebarTrigger)
-            Button { model.toggleSidebar() } label: {
+            Button { sidebar.toggle() } label: {
                 Image(systemName: "sidebar.left")
                     .font(.system(size: 12))
                     .foregroundStyle(DS.mutedForeground)
@@ -562,10 +567,20 @@ struct LoadingStageView: View {
 // MARK: - Preview stage (workbench)
 // Mirrors playground-page.tsx preview: toolbar row + grid [content | 344px entity panel].
 
+/// Unobserved reference cache for PreviewStageView's attributed text (see displayedAttr).
+final class AttrCache {
+    var key: String = ""
+    var value: AttributedString? = nil
+}
+
 struct PreviewStageView: View {
     @EnvironmentObject var model: AppModel
     @State private var previewMode: PreviewMode = .markup
     @State private var highlighted: String? = nil
+    // Memoised attributed text. Rebuilding it on every body evaluation (which happens every
+    // animation frame while the sidebar width changes) re-ran CoreText line-breaking on the
+    // whole document — by far the most expensive part of the preview page's frame.
+    @State private var attrCache = AttrCache()
 
     enum PreviewMode: String, CaseIterable { case markup = "标注审阅", blackout = "涂黑预览", replace = "替换预览" }
 
@@ -625,18 +640,24 @@ struct PreviewStageView: View {
     private var dottedCanvas: some View {
         ZStack {
             DS.surfaceCanvas
+            // Single path + hoisted colour: resolving the dynamic NSColor inside the
+            // per-dot loop (2400+ dots per frame) was re-entrant AppKit work every frame
+            // while the sidebar width animated. Build the dot path once per redraw and
+            // fill it in one call.
             Canvas { context, size in
                 let step: CGFloat = 20
+                let dotColor = DS.foreground.opacity(0.07)
+                var path = Path()
                 var y: CGFloat = 0
                 while y < size.height {
                     var x: CGFloat = 0
                     while x < size.width {
-                        let rect = CGRect(x: x, y: y, width: 1, height: 1)
-                        context.fill(Path(ellipseIn: rect), with: .color(DS.foreground.opacity(0.07)))
+                        path.addEllipse(in: CGRect(x: x, y: y, width: 1, height: 1))
                         x += step
                     }
                     y += step
                 }
+                context.fill(path, with: .color(dotColor))
             }
         }
     }
@@ -654,7 +675,7 @@ struct PreviewStageView: View {
                 .padding(.top, 26)
                 .padding(.bottom, 14)
 
-                Text(attributedContent)
+                Text(displayedAttr)
                     .font(.system(size: 14))
                     .lineSpacing(9)
                     .textSelection(.enabled)
@@ -670,6 +691,29 @@ struct PreviewStageView: View {
             .padding(.vertical, 20)
             .frame(maxWidth: .infinity)
         }
+    }
+
+    /// Signature of everything that affects `attributedContent`: payload text, entity
+    /// selection/order, preview mode and replacement mode. Used to memoise the CoreText
+    /// layout work across pure layout changes (sidebar animation, window resize).
+    private var attrSignature: String {
+        var parts: [String] = [previewMode.rawValue, model.replacementMode.rawValue,
+                               model.lang.rawValue, String(model.content.count),
+                               String(model.content.hashValue)]
+        parts.reserveCapacity(5 + model.entities.count * 5)
+        for e in model.entities {
+            parts.append("\(e.id):\(e.start):\(e.end):\(e.selected ? 1 : 0):\(e.type)")
+        }
+        return parts.joined(separator: "|")
+    }
+
+    private var displayedAttr: AttributedString {
+        let key = attrSignature
+        if attrCache.key == key, let v = attrCache.value { return v }
+        let built = attributedContent
+        attrCache.key = key
+        attrCache.value = built
+        return built
     }
 
     /// Build attributed text by slicing the content into segments (entity occurrences),

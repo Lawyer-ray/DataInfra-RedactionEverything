@@ -25,10 +25,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct RedactionEverythingApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @StateObject private var model = AppModel()
+    @StateObject private var sidebar = SidebarState()
     var body: some Scene {
         WindowGroup("RedactionEverything") {
             ContentView()
                 .environmentObject(model)
+                .environmentObject(sidebar)
                 .frame(minWidth: 1040, minHeight: 680)
                 .onAppear { delegate.model = model }
         }

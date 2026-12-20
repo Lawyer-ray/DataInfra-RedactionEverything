@@ -246,12 +246,23 @@ struct StartPageView: View {
             }
             Text(L.t("\(model.selectedTypeIDs.count) 个文本识别项 · 2 个图像识别项"))
                 .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 4)], alignment: .leading, spacing: 4) {
-                ForEach(Array(model.selectedTypeIDs.sorted().prefix(8)), id: \.self) { id in
-                    Text(model.typeName(id))
-                        .font(.system(size: 10.5)).foregroundStyle(DS.foreground)
-                        .padding(.horizontal, 6).frame(height: 20)
-                        .background(DS.secondary).clipShape(RoundedRectangle(cornerRadius: DS.radiusSm))
+            // Plain 4-column grid (non-lazy). LazyVGrid re-measures its adaptive/flexible
+            // columns on every layout pass, which made the sidebar width animation drop
+            // to ~40fps on this page; 8 chips is tiny enough to lay out eagerly.
+            let chips = Array(model.selectedTypeIDs.sorted().prefix(8))
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(0..<2, id: \.self) { row in
+                    HStack(spacing: 4) {
+                        ForEach(0..<4, id: \.self) { col in
+                            let idx = row * 4 + col
+                            if idx < chips.count {
+                                Text(model.typeName(chips[idx]))
+                                    .font(.system(size: 10.5)).foregroundStyle(DS.foreground)
+                                    .padding(.horizontal, 6).frame(height: 20)
+                                    .background(DS.secondary).clipShape(RoundedRectangle(cornerRadius: DS.radiusSm))
+                            }
+                        }
+                    }
                 }
             }
         }
