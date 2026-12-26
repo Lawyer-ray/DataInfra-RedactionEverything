@@ -297,6 +297,24 @@ def _skippable(path: str) -> bool:
     return Path(normalized).name in PRIVACY_SKIP_BASENAMES
 
 
+#: 运行日志一律不许入库：OCR/NER 文本、原文件名、路径都在里面。
+#: .gitignore 只是第一道；`git add -f`、改名或轮转副本能绕过去，所以这里再拦一道。
+_LOG_SUFFIX_PATTERN = re.compile(
+    r"(?i)(?:\.log(?:[.-][^/]+)?|\.jsonl|\.ndjson)$"
+)
+
+
+def _is_log_file(path: str) -> bool:
+    normalized = path.replace("\\", "/")
+    name = Path(normalized).name.lower()
+    if name in {"nohup.out", "console.out"}:
+        return True
+    if _LOG_SUFFIX_PATTERN.search(name):
+        return True
+    directory_parts = [part.lower() for part in Path(normalized).parts[:-1]]
+    return "logs" in directory_parts or "log" in directory_parts
+
+
 # ---- 校验位 ----
 
 
@@ -458,6 +476,9 @@ def _privacy_hit(content: str) -> str | None:
 def check_sensitive(files: list[str], mode: str, base: str | None, head: str) -> list[str]:
     errors: list[str] = []
     for filepath in _candidates(files, mode, base, head):
+        if _is_log_file(filepath):
+            errors.append(f"{filepath}: 日志文件不允许入库（运行日志可能含当事人隐私），请删除并加入 .gitignore")
+            continue
         if _skippable(filepath):
             continue
         normalized = filepath.replace("\\", "/")
@@ -522,7 +543,7 @@ def _collect_llm_lines(files: list[str], mode: str, base: str | None, head: str)
     """送审候选：含中文、未豁免的新增行（纯代码/URL/数字行不会有人名机构名，不送省 token）。"""
     out: list[tuple[str, int, str]] = []
     for filepath in _candidates(files, mode, base, head):
-        if _skippable(filepath) or Path(filepath).name in LLM_PRIVACY_SKIP_BASENAMES:
+        if _is_log_file(filepath) or _skippable(filepath) or Path(filepath).name in LLM_PRIVACY_SKIP_BASENAMES:
             continue
         for lineno, content in _added_lines(filepath, mode, base, head):
             if _has_allowlist_marker(content) or not CJK_PATTERN.search(content):

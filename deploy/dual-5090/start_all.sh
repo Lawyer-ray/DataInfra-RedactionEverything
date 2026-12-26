@@ -5,7 +5,9 @@
 # Reuses the proven per-service launch scripts -> identical memory-safe GPU config
 # (vllm gpu-memory-utilization 0.22 x2 etc.), so it will NOT OOM the shared box.
 set -u
+umask 077
 mkdir -p ~/logs
+chmod 700 ~/logs 2>/dev/null || true
 
 up(){ ss -ltn 2>/dev/null | grep -q ":$1 "; }
 launch(){ # name port script

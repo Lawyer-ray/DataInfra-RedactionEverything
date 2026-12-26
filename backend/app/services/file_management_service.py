@@ -25,6 +25,7 @@ from typing import Any
 from app.core.config import settings
 from app.core.file_validation import (  # canonical source; re-exported for backward compat
     MAGIC_BYTES,  # noqa: F401
+    contained_path,
     get_file_type,
     safe_path_in_dir,
     validate_magic_bytes,
@@ -392,7 +393,7 @@ def migrate_json_to_sqlite() -> None:
         if file_path:
             resolved = os.path.realpath(file_path)
             if not os.path.exists(resolved):
-                logger.debug("Migration skip: file not found at %s (resolved: %s)", file_path, resolved)
+                logger.debug("Migration skip: file not found (basename=%s)", os.path.basename(file_path))
                 continue
             info["file_path"] = resolved
         info["file_type"] = normalize_file_type(info.get("file_type"))
@@ -473,7 +474,11 @@ async def process_upload(
             os.remove(file_path)
             raise ValueError(f"文件包含恶意内容: {scan_result.virus_name}")
         if scan_result.error:
-            logger.warning("Virus scan degraded for %s: %s", file_path, scan_result.error)
+            logger.warning(
+                "Virus scan degraded for %s: %s",
+                os.path.basename(file_path),
+                scan_result.error,
+            )
 
     ft = get_file_type(filename)
     if ft is None:
@@ -733,7 +738,7 @@ def _safe_owner_segment(owner_id: str) -> str:
 
 def import_inbox_dir(owner_id: str) -> str:
     base = settings.IMPORT_INBOX_DIR or os.path.join(settings.DATA_DIR, "import_inbox")
-    path = os.path.join(base, _safe_owner_segment(owner_id))
+    path = contained_path(base, _safe_owner_segment(owner_id))
     os.makedirs(path, exist_ok=True)
     return path
 
@@ -759,7 +764,7 @@ def list_import_inbox(owner_id: str) -> dict[str, Any]:
                     "mtime": datetime.fromtimestamp(stat.st_mtime, UTC).isoformat(),
                 })
     except OSError:
-        logger.exception("import inbox scan failed: %s", inbox)
+        logger.exception("import inbox scan failed")
     items.sort(key=lambda x: x["name"])
     return {"path": inbox, "items": items}
 
@@ -777,8 +782,12 @@ async def import_inbox_files(
     imported: list[dict[str, Any]] = []
     failed: list[dict[str, str]] = []
     for name in filenames[:2000]:
-        src = os.path.realpath(os.path.join(inbox, name))
         # 路径穿越防护：必须落在本人 inbox 内
+        try:
+            src = contained_path(inbox, name)
+        except ValueError:
+            failed.append({"name": name, "reason": "文件不存在"})
+            continue
         if os.path.dirname(src) != inbox or not os.path.isfile(src):
             failed.append({"name": name, "reason": "文件不存在"})
             continue
@@ -796,7 +805,7 @@ async def import_inbox_files(
             failed.append({"name": name, "reason": f"文件内容与扩展名 {ext} 不匹配"})
             continue
         file_id = str(uuid.uuid4())
-        dest = os.path.realpath(os.path.join(settings.UPLOAD_DIR, f"{file_id}{ext}"))
+        dest = contained_path(settings.UPLOAD_DIR, f"{file_id}{ext}")
         try:
             shutil.move(src, dest)  # 同盘瞬时；跨设备自动 copy+unlink
         except OSError as exc:
@@ -815,7 +824,12 @@ async def import_inbox_files(
             )
             imported.append({"name": name, "file_id": response.file_id})
         except Exception as exc:  # noqa: BLE001 — 单文件失败移回 inbox 继续
-            logger.warning("inbox import failed for %s: %s", name, exc)
+            logger.warning(
+                "inbox import failed (ext=%s, name_chars=%d): %s",
+                os.path.splitext(name)[1].lower() or "-",
+                len(name),
+                type(exc).__name__,
+            )
             try:
                 if os.path.exists(dest):
                     shutil.move(dest, src)

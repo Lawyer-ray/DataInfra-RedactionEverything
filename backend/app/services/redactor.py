@@ -118,7 +118,12 @@ class Redactor(TextRedactorMixin, ImageRedactorMixin):
 
         # 生成输出文件路径
         output_file_id = str(uuid.uuid4())
-        logger.info("[redact] file_path=%s file_type=%s output_file_id=%s", file_path, file_type, output_file_id)
+        logger.info(
+            "[redact] file=%s file_type=%s output_file_id=%s",
+            os.path.basename(file_path),
+            file_type,
+            output_file_id,
+        )
         original_ext = os.path.splitext(file_path)[1]
         output_ext = original_ext
         if file_type == FileType.DOC:
@@ -264,7 +269,14 @@ class Redactor(TextRedactorMixin, ImageRedactorMixin):
         is_txt = ft == "txt"
         is_pdf = ft in ("pdf", "pdf_scanned")
 
-        logger.debug("Compare file_type=%s, ft=%s, is_docx=%s, is_pdf=%s, redacted_path=%s", file_type, ft, is_docx, is_pdf, redacted_path)
+        logger.debug(
+            "Compare file_type=%s, ft=%s, is_docx=%s, is_pdf=%s, redacted=%s",
+            file_type,
+            ft,
+            is_docx,
+            is_pdf,
+            os.path.basename(redacted_path) if redacted_path else "",
+        )
 
         original_content = ""
         redacted_content = ""

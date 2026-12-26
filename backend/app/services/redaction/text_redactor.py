@@ -60,6 +60,10 @@ class TextRedactorMixin:
         trace_enabled = self._is_docx_font_trace_enabled()
         trace_path = self._get_docx_font_trace_path() if trace_enabled else None
         if trace_enabled and trace_path:
+            logger.warning(
+                "DOCX_FONT_TRACE 已开启：会把待脱敏段落原文写入 %s（仅限本机调试，用完请关闭并删除该文件）",
+                trace_path,
+            )
             self._init_docx_font_trace(trace_path, input_path, output_path, replacements)
 
         for para_idx, para in enumerate(self._iter_all_paragraphs(doc)):
@@ -354,6 +358,10 @@ class TextRedactorMixin:
             }
             with open(trace_path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(session_header, ensure_ascii=False) + "\n")
+            try:
+                os.chmod(trace_path, 0o600)
+            except OSError:
+                pass
         except (OSError, ValueError, TypeError) as e:
             logger.error("DOCX_TRACE 初始化失败: %s", e)
 

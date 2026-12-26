@@ -37,19 +37,21 @@ def test_page_concurrency_still_capped_by_pages(monkeypatch):
 
 def test_validators_clamp():
     settings_cls = type(settings)
-    assert settings_cls(BATCH_RECOGNITION_PAGE_CONCURRENCY=8).BATCH_RECOGNITION_PAGE_CONCURRENCY == 8
-    assert settings_cls(BATCH_RECOGNITION_PAGE_CONCURRENCY=9).BATCH_RECOGNITION_PAGE_CONCURRENCY == 8
-    assert settings_cls(BATCH_RECOGNITION_PAGE_CONCURRENCY=0).BATCH_RECOGNITION_PAGE_CONCURRENCY == 1
-    assert settings_cls(BATCH_VISUAL_MERGE_PAGE_CONCURRENCY=2).BATCH_VISUAL_MERGE_PAGE_CONCURRENCY == 2
-    assert settings_cls(BATCH_VISUAL_MERGE_PAGE_CONCURRENCY=9).BATCH_VISUAL_MERGE_PAGE_CONCURRENCY == 4
-    assert settings_cls(BATCH_VISUAL_MERGE_PAGE_CONCURRENCY=0).BATCH_VISUAL_MERGE_PAGE_CONCURRENCY == 1
-    assert settings_cls(GPU_SATURATION_RATIO=0.95).GPU_SATURATION_RATIO == 0.95
-    assert settings_cls(GPU_SATURATION_RATIO=1.5).GPU_SATURATION_RATIO == 0.99
-    assert settings_cls(GPU_SATURATION_RATIO=0.1).GPU_SATURATION_RATIO == 0.5
+    # _env_file=None: validator bounds are independent of a local .env.
+    assert settings_cls(_env_file=None, BATCH_RECOGNITION_PAGE_CONCURRENCY=8).BATCH_RECOGNITION_PAGE_CONCURRENCY == 8
+    assert settings_cls(_env_file=None, BATCH_RECOGNITION_PAGE_CONCURRENCY=9).BATCH_RECOGNITION_PAGE_CONCURRENCY == 8
+    assert settings_cls(_env_file=None, BATCH_RECOGNITION_PAGE_CONCURRENCY=0).BATCH_RECOGNITION_PAGE_CONCURRENCY == 1
+    assert settings_cls(_env_file=None, BATCH_VISUAL_MERGE_PAGE_CONCURRENCY=2).BATCH_VISUAL_MERGE_PAGE_CONCURRENCY == 2
+    assert settings_cls(_env_file=None, BATCH_VISUAL_MERGE_PAGE_CONCURRENCY=9).BATCH_VISUAL_MERGE_PAGE_CONCURRENCY == 4
+    assert settings_cls(_env_file=None, BATCH_VISUAL_MERGE_PAGE_CONCURRENCY=0).BATCH_VISUAL_MERGE_PAGE_CONCURRENCY == 1
+    assert settings_cls(_env_file=None, GPU_SATURATION_RATIO=0.95).GPU_SATURATION_RATIO == 0.95
+    assert settings_cls(_env_file=None, GPU_SATURATION_RATIO=1.5).GPU_SATURATION_RATIO == 0.99
+    assert settings_cls(_env_file=None, GPU_SATURATION_RATIO=0.1).GPU_SATURATION_RATIO == 0.5
 
 
 def test_defaults_keep_current_behavior():
     settings_cls = type(settings)
-    fresh = settings_cls()
+    # 内置默认值（不读仓库根 .env；那里可以放本地覆盖值）
+    fresh = settings_cls(_env_file=None)
     assert fresh.BATCH_VISUAL_MERGE_PAGE_CONCURRENCY == 1
     assert abs(fresh.GPU_SATURATION_RATIO - 0.90) < 1e-9

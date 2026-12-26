@@ -327,7 +327,11 @@ class HaSService:
             )
             for batch_result in batch_results:
                 if isinstance(batch_result, Exception):
-                    logger.warning("HaS NER batch failed: %s", batch_result)
+                    logger.warning(
+                        "HaS NER batch failed: %s (chars=%d)",
+                        type(batch_result).__name__,
+                        len(str(batch_result)),
+                    )
                     continue
                 for result_type, values in batch_result.items():
                     if not isinstance(values, list):

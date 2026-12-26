@@ -57,9 +57,16 @@ frontend/prototype/
 *.bin
 *.safetensors
 
-# 调试日志
+# 调试日志：运行日志含 OCR/NER 原文与原始文件名，一律不入库
 debug.log
 logs/
+*.log
+*.log.*
+*.log-*
+*.jsonl
+*.ndjson
+nohup.out
+console.out
 
 # 本地宣传材料与生成脚本（不入库）
 generate_qingjing_docx.py
