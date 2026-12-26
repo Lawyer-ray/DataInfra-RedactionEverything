@@ -172,13 +172,21 @@ async def _narrow_amount_entities(entities: list[dict[str, str]], has_client: An
             async with shared_gpu_inference_slot("OCR HaS AMOUNT value narrow"):
                 result = await asyncio.to_thread(has_client.ner, original, [label])
         except Exception as exc:
-            logger.debug("amount value narrowing skipped for %r: %s", original, exc)
+            logger.debug(
+                "amount value narrowing skipped (chars=%d): %s",
+                len(original),
+                type(exc).__name__,
+            )
             continue
         values = [str(v).strip() for v in (result or {}).get(label, []) if str(v).strip()]
         values = list(dict.fromkeys(v for v in values if v != original and v in original))
         if not values:
             continue
-        logger.debug("amount narrowed by model: %r -> %r", original, values)
+        logger.debug(
+            "amount narrowed by model: chars %d -> %d value(s)",
+            len(original),
+            len(values),
+        )
         entity["text"] = values[0]
         for extra in values[1:]:
             split_entities.append({**entity, "text": extra})
@@ -236,7 +244,7 @@ def _block_residual_ink(
                     covered[i] = True
                 anchored_lens.append(len(value))
             start = block_compact.find(value, start + 1)
-    leftover = "".join(ch for ch, is_cov in zip(block_compact, covered) if not is_cov)
+    leftover = "".join(ch for ch, is_cov in zip(block_compact, covered, strict=True) if not is_cov)
     if not leftover:
         return None
     if not anchored_lens:
@@ -544,7 +552,11 @@ async def run_has_text_analysis(
             )
             return []
 
-        logger.info("HaS NER result: %s", ner_result)
+        logger.info(
+            "HaS NER result: types=%d buckets=%s",
+            len(ner_result),
+            {str(k): len(v) if isinstance(v, list) else 0 for k, v in ner_result.items()},
+        )
 
         # ----- reverse mapping: Chinese -> type ID -----
         # Every label the prompt asked for on an item's behalf maps back to
@@ -700,20 +712,27 @@ async def run_has_text_analysis(
                 if normalized_type == "CREDIT_CODE":
                     credit_code = normalize_credit_code_candidate(text)
                     if not credit_code:
-                        logger.info("HaS dropped non-credit-code value from CREDIT_CODE: %r", entity_text)
+                        logger.info(
+                            "HaS dropped non-credit-code value from CREDIT_CODE (chars=%d)",
+                            len(str(entity_text or "")),
+                        )
                         continue
                     text = credit_code
                 if len(text) < min_len:
                     # Below-min-length values (e.g. 性别 男) are kept: the
                     # matcher attaches them only by block equality or isolated
                     # token (_is_strict_match_entity), never bare containment.
-                    logger.debug("HaS kept short value for strict matching: '%s' (%s)", text, normalized_type)
+                    logger.debug(
+                        "HaS kept short value for strict matching: %s (chars=%d)",
+                        normalized_type,
+                        len(text),
+                    )
 
                 entities.append({
                     "type": normalized_type,
                     "text": text,
                 })
-                logger.debug("HaS found entity: %s (%s)", text, normalized_type)
+                logger.debug("HaS found entity: %s (chars=%d)", normalized_type, len(text))
 
         await _narrow_amount_entities(entities, has_client)
 

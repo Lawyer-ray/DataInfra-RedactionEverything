@@ -33,7 +33,7 @@ import app.services.export_service as _export
 import app.services.file_management_service as _fms
 import app.services.job_management_service as _jms
 from app.api.jobs import get_job_store
-from app.core.audit import audit_log
+from app.core.audit import audit_log, filename_audit_detail
 from app.core.auth import require_auth
 from app.core.config import settings
 from app.core.idempotency import check_idempotency, save_idempotency
@@ -546,7 +546,7 @@ async def upload_file(
             await _fms.rollback_upload(response.file_id, file_path)
             raise HTTPException(status_code=500, detail="任务注册失败，文件已回滚")
 
-    audit_log("upload", "file", response.file_id, detail={"filename": file.filename})
+    audit_log("upload", "file", response.file_id, detail=filename_audit_detail(file.filename))
     save_idempotency(scoped_idempotency_key, response)
     return response
 

@@ -44,6 +44,7 @@ cmd_up() {
 cmd_up_bg() {
   check_unix
   have node || die "未找到 node，请先安装 Node.js 24（见 docs/LOCAL_DEV.md）。"
+  umask 077
   mkdir -p "$RUN_DIR" "$LOG_DIR"
   if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE" 2>/dev/null || echo 0)" 2>/dev/null; then
     info "已在运行（pid $(cat "$PID_FILE")）；如需重启先 make down。"

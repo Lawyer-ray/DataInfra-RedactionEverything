@@ -17,6 +17,10 @@ from logging.handlers import RotatingFileHandler
 
 _log_dir = os.path.join(settings.DATA_DIR, "audit")
 os.makedirs(_log_dir, exist_ok=True)
+try:
+    os.chmod(_log_dir, 0o700)
+except OSError:
+    pass
 _handler = RotatingFileHandler(
     os.path.join(_log_dir, "audit.log"),
     maxBytes=50 * 1024 * 1024,
@@ -24,8 +28,28 @@ _handler = RotatingFileHandler(
     encoding="utf-8",
 )
 _handler.setFormatter(logging.Formatter("%(message)s"))
+try:
+    os.chmod(_handler.baseFilename, 0o600)
+except OSError:
+    pass
 if not any(isinstance(handler, logging.FileHandler) and getattr(handler, "baseFilename", None) == _handler.baseFilename for handler in _audit_logger.handlers):
     _audit_logger.addHandler(_handler)
+
+
+def filename_audit_detail(filename: str, **extra: object) -> dict:
+    """Safe audit detail for an uploaded file.
+
+    Real upload filenames carry party names / case numbers / company names
+    (合规敏感), so the audit log stores only the extension and length —
+    the file itself is addressable by ``resource_id`` (file_id).
+    """
+    ext = os.path.splitext(str(filename or ""))[1].lower()
+    detail: dict = {
+        "ext": ext or None,
+        "name_chars": len(str(filename or "")),
+    }
+    detail.update(extra)
+    return detail
 
 
 def audit_log(

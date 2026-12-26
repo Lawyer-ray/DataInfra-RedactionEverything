@@ -4,6 +4,7 @@
 # Assumes the standard bare-metal layout: ~/redaction-deploy + ~/backend_g0.sh.
 # Only the backend process (:8000) restarts; GPU model services are untouched.
 set -u
+umask 077
 
 BUNDLE="${1:?usage: upgrade.sh <release.tar.gz>}"
 BASE="$HOME/redaction-deploy"

@@ -205,7 +205,7 @@ class FileParser:
                 # 保存为 docx (FileFormat=16 是 docx 格式)
                 doc.SaveAs2(output_path, FileFormat=16)
 
-                logger.info("Word COM 转换成功: %s", output_path)
+                logger.info("Word COM 转换成功: %s", os.path.basename(output_path))
                 return output_path
 
             except Exception as e:
@@ -273,7 +273,7 @@ class FileParser:
             if result.returncode == 0:
                 output_path = os.path.splitext(doc_path)[0] + '.docx'
                 if os.path.exists(output_path):
-                    logger.info("LibreOffice 转换成功: %s", output_path)
+                    logger.info("LibreOffice 转换成功: %s", os.path.basename(output_path))
                     return output_path
 
             logger.error("LibreOffice 转换失败: %s", result.stderr)

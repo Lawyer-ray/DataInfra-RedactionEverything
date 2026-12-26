@@ -90,6 +90,23 @@ git commit --no-verify             # 两层都跳过（不推荐；CI 仍会跑�
   （语料是脱敏功能的**输入样例**，按设计就长得像真卷宗）。
 - 图片里的文字**不在**检查范围（没做 OCR 扫描），截图入库前自己看一眼。
 
+### 6.1 日志文件一律不入库
+
+运行日志（`logs/**`、`*.log`、`*.log.*`、`*.jsonl`、`*.ndjson`、`nohup.out`）**含 OCR/NER
+识别出的当事人原文、原文件名与内部路径**，不允许进入版本库：
+
+- `.gitignore` 拦截常规路径；`backend/devtools/security_guard.py` 的 `_is_log_file()`
+  在 pre-commit 与 CI 上再兜底一次（`git add -f`、改名、轮转副本都绕不过去）。
+- 本机 `logs/`、`backend/data/audit/audit.log` 是运行时生成物，只留在本机；不要打包进
+  release 或附在 Issue/PR 里。目录权限 700 / 文件 600（启动脚本与 `app/core/audit.py`
+  会主动收紧）。
+- 审计日志只记 `ext` + `name_chars`，不落原始文件名（原文件名常带当事人/案号/公司名）；
+  文件本身用 `resource_id`（file_id）定位。`DOCX_FONT_TRACE=1` 的调试 trace 会把
+  待脱敏段落原文写到 `data/docx_font_trace.jsonl`，只允许本机临时开，用完即删。
+- 后端日志在输出前还会经过 `app/core/log_sanitize.py` 的兜底脱敏（身份证 / 手机 /
+  银行卡 / 邮箱 / Bearer / JWT / API Key / macOS 用户目录），业务代码自身也不得把
+  NER 结果、OCR 全文或原始文件名写进日志（`HaS NER result` 只记类型名和桶计数）。
+
 ## 7. 新增一类检查
 
 模式都在 `backend/devtools/security_guard.py` 顶部常量区。加一条就写一个 `re.compile` +

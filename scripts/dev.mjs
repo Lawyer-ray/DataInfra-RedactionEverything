@@ -9,7 +9,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const backendDir = path.join(repoRoot, 'backend');
 const frontendDir = path.join(repoRoot, 'frontend');
 const logsDir = path.join(repoRoot, 'logs');
-mkdirSync(logsDir, { recursive: true });
+mkdirSync(logsDir, { recursive: true, mode: 0o700 });
 
 class PublicStartupError extends Error {
   constructor(code, detail = '') {
@@ -213,7 +213,7 @@ function pipe(name, stream, out) {
 }
 
 function spawnLogged(name, command, args, options = {}) {
-  const out = createWriteStream(logPath(name), { flags: 'a' });
+  const out = createWriteStream(logPath(name), { flags: 'a', mode: 0o600 });
   out.write(`\n\n===== ${new Date().toISOString()} ${command} ${args.join(' ')} =====\n`);
   const child = spawn(command, args, {
     cwd: options.cwd || repoRoot,

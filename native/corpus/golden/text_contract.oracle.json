@@ -1,0 +1,275 @@
+{
+ "schema_version": "oracle-v1",
+ "producer": "python-oracle",
+ "generated_at": "2026-12-16T22:18:13+0800",
+ "artifact": {
+  "name": "text_contract.txt",
+  "kind": "txt",
+  "sha256": "c4dbabc249d379c9970f4a0a91599120c07c2cfbf5315d85ae7665de09c45151",
+  "bytes": 959,
+  "pages": 1,
+  "page_size_px": null
+ },
+ "parse": {
+  "file_type": "txt",
+  "is_scanned": false,
+  "page_count": 1,
+  "pages_text": [
+   "技术服务合同\n\n甲方：北京数联智能科技有限公司\n法定代表人：张建国\n联系人：王丽娜，联系电话：13811112222，电子邮箱：wanglina@shulian.com\n注册地址：北京市海淀区中关村大街27号3层301室\n\n乙方：上海云图信息技术有限公司\n法定代表人：李文博\n联系人：陈晓东，联系电话：13922223333\n身份证号：310101198803124567\n\n一、服务内容\n乙方为甲方提供数据平台运维服务，服务期自2026年1月15日起至2026年12月31日止。\n\n二、费用与支付\n合同总价人民币叁拾万元整。甲方应付款至乙方指定账户：\n开户行：中国工商银行上海分行营业部\n银行账号：6222021001112223334\n\n三、争议解决\n因本合同引起的争议，由双方协商解决；协商不成的，提交合同签订地人民法院诉讼解决。\n\n甲方（盖章）：                    乙方（盖章）：\n签订日期：2026年1月10日\n"
+  ]
+ },
+ "ocr_boxes": [],
+ "entities": [
+  {
+   "page": 1,
+   "id": "entity_0",
+   "type": "INSTITUTION_NAME",
+   "text": "北京数联智能科技有限公司",
+   "start": 11,
+   "end": 23,
+   "confidence": 0.95,
+   "source": "has",
+   "coref_id": "coref_001",
+   "box": null
+  },
+  {
+   "page": 1,
+   "id": "entity_1",
+   "type": "PERSON",
+   "text": "张建国",
+   "start": 30,
+   "end": 33,
+   "confidence": 0.95,
+   "source": "has",
+   "coref_id": "coref_002",
+   "box": null
+  },
+  {
+   "page": 1,
+   "id": "entity_2",
+   "type": "PERSON",
+   "text": "王丽娜",
+   "start": 38,
+   "end": 41,
+   "confidence": 0.95,
+   "source": "has",
+   "coref_id": "coref_003",
+   "box": null
+  },
+  {
+   "page": 1,
+   "id": "entity_3",
+   "type": "PHONE",
+   "text": "13811112222",
+   "start": 47,
+   "end": 58,
+   "confidence": 0.95,
+   "source": "has",
+   "coref_id": null,
+   "box": null
+  },
+  {
+   "page": 1,
+   "id": "entity_4",
+   "type": "EMAIL",
+   "text": "wanglina@shulian.com",
+   "start": 64,
+   "end": 84,
+   "confidence": 0.95,
+   "source": "has",
+   "coref_id": null,
+   "box": null
+  },
+  {
+   "page": 1,
+   "id": "entity_5",
+   "type": "ADDRESS",
+   "text": "北京市海淀区中关村大街27号3层301室",
+   "start": 90,
+   "end": 110,
+   "confidence": 0.95,
+   "source": "has",
+   "coref_id": "coref_004",
+   "box": null
+  },
+  {
+   "page": 1,
+   "id": "entity_6",
+   "type": "INSTITUTION_NAME",
+   "text": "上海云图信息技术有限公司",
+   "start": 115,
+   "end": 127,
+   "confidence": 0.95,
+   "source": "has",
+   "coref_id": "coref_005",
+   "box": null
+  },
+  {
+   "page": 1,
+   "id": "entity_7",
+   "type": "PERSON",
+   "text": "李文博",
+   "start": 134,
+   "end": 137,
+   "confidence": 0.95,
+   "source": "has",
+   "coref_id": "coref_006",
+   "box": null
+  },
+  {
+   "page": 1,
+   "id": "entity_8",
+   "type": "PERSON",
+   "text": "陈晓东",
+   "start": 142,
+   "end": 145,
+   "confidence": 0.95,
+   "source": "has",
+   "coref_id": "coref_007",
+   "box": null
+  },
+  {
+   "page": 1,
+   "id": "entity_9",
+   "type": "PHONE",
+   "text": "13922223333",
+   "start": 151,
+   "end": 162,
+   "confidence": 0.95,
+   "source": "has",
+   "coref_id": null,
+   "box": null
+  },
+  {
+   "page": 1,
+   "id": "entity_10",
+   "type": "ID_CARD",
+   "text": "310101198803124567",
+   "start": 168,
+   "end": 186,
+   "confidence": 0.95,
+   "source": "has",
+   "coref_id": "coref_008",
+   "box": null
+  },
+  {
+   "page": 1,
+   "id": "entity_11",
+   "type": "DATE",
+   "text": "2026年1月15日起至2026年12月31日止",
+   "start": 215,
+   "end": 239,
+   "confidence": 0.95,
+   "source": "has",
+   "coref_id": null,
+   "box": null
+  },
+  {
+   "page": 1,
+   "id": "entity_12",
+   "type": "AMOUNT",
+   "text": "人民币叁拾万元整",
+   "start": 254,
+   "end": 262,
+   "confidence": 0.95,
+   "source": "has",
+   "coref_id": "coref_009",
+   "box": null
+  },
+  {
+   "page": 1,
+   "id": "entity_13",
+   "type": "INSTITUTION_NAME",
+   "text": "中国工商银行上海分行营业部",
+   "start": 281,
+   "end": 294,
+   "confidence": 0.95,
+   "source": "has",
+   "coref_id": "coref_010",
+   "box": null
+  },
+  {
+   "page": 1,
+   "id": "entity_14",
+   "type": "BANK_CARD",
+   "text": "6222021001112223334",
+   "start": 300,
+   "end": 319,
+   "confidence": 0.95,
+   "source": "has",
+   "coref_id": "coref_011",
+   "box": null
+  },
+  {
+   "page": 1,
+   "id": "entity_15",
+   "type": "DATE",
+   "text": "2026年1月10日",
+   "start": 410,
+   "end": 420,
+   "confidence": 0.95,
+   "source": "has",
+   "coref_id": null,
+   "box": null
+  }
+ ],
+ "regions": [],
+ "redaction": {
+  "replacement_mode": "smart",
+  "entity_types": [
+   "ADDRESS",
+   "AMOUNT",
+   "BANK_CARD",
+   "DATE",
+   "EMAIL",
+   "ID_CARD",
+   "INSTITUTION_NAME",
+   "PERSON",
+   "PHONE"
+  ],
+  "entity_map": {
+   "北京数联智能科技有限公司": "[机构名称一]",
+   "张建国": "[姓名一]",
+   "王丽娜": "[姓名二]",
+   "13811112222": "[电话一]",
+   "wanglina@shulian.com": "[邮箱一]",
+   "北京市海淀区中关村大街27号3层301室": "[地址一]",
+   "上海云图信息技术有限公司": "[机构名称二]",
+   "李文博": "[姓名三]",
+   "陈晓东": "[姓名四]",
+   "13922223333": "[电话二]",
+   "310101198803124567": "[身份证号一]",
+   "2026年1月15日起至2026年12月31日止": "[日期一]",
+   "人民币叁拾万元整": "[金额一]",
+   "中国工商银行上海分行营业部": "[机构名称三]",
+   "6222021001112223334": "[银行卡号一]",
+   "2026年1月10日": "[日期二]"
+  },
+  "redacted_count": 16,
+  "deleted_pages": [],
+  "output_page_count": null
+ },
+ "export": {
+  "output_name": "redacted_text_contract.txt",
+  "sha256": "0bfa5d72d75eb165ca0b1cda21f5051c7d0c29c32b8d8d8c91e0d2843558119f",
+  "bytes": 809,
+  "residual_check": {
+   "checked_strings": [
+    "13811112222",
+    "13922223333",
+    "310101198803124567",
+    "6222021001112223334",
+    "wanglina@shulian.com",
+    "北京市海淀区中关村大街27号3层301室",
+    "张建国",
+    "李文博",
+    "王丽娜",
+    "陈晓东"
+   ],
+   "leaks": []
+  }
+ },
+ "diagnostics": {
+  "vision_duration_ms_by_page": {}
+ }
+}

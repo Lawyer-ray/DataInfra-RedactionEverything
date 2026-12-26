@@ -16,6 +16,10 @@ import time
 import uuid
 from collections import OrderedDict
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -375,7 +379,7 @@ class VisionService:
             status["skipped"] = False
             status["duration_ms"] = int(duration_ms.get(label, 0) or 0)
             if isinstance(result, Exception):
-                logger.error("%s failed: %s", label, result)
+                logger.error("%s failed: %s", label, type(result).__name__)
                 status["failed"] = True
                 status["error"] = str(result)
                 self.last_warnings.append(f"{label} failed: {result}")
@@ -777,7 +781,7 @@ class VisionService:
             ]
             if not candidates:
                 continue
-            la = min(candidates, key=lambda l: abs((l.y + l.height / 2.0) - cy))
+            la = min(candidates, key=lambda cand: abs((cand.y + cand.height / 2.0) - cy))
             x0 = max(0, int(box.x * pw))
             x1 = min(pw, int((box.x + box.width) * pw))
             win_top = max(0, int((la.y - la.height) * ph))
@@ -1275,7 +1279,11 @@ class VisionService:
         bounding_boxes = []
         for index, region in enumerate(regions):
             if not self._should_keep_ocr_has_region(region.entity_type, region.text):
-                logger.debug("Skipping PDF text-layer semantic false positive: %s %s", region.entity_type, region.text)
+                logger.debug(
+                    "Skipping PDF text-layer semantic false positive: %s (chars=%d)",
+                    region.entity_type,
+                    len(region.text or ""),
+                )
                 continue
             left = max(0, int(region.left))
             top = max(0, int(region.top))
@@ -1372,7 +1380,11 @@ class VisionService:
             normalized_region_type = self._norm_box_type(region.entity_type)
             is_ocr_visual_seal = normalized_region_type in {"seal", "official_seal", "stamp"}
             if not self._should_keep_ocr_has_region(region.entity_type, region.text):
-                logger.debug("Skipping OCR-HaS semantic false positive: %s %s", region.entity_type, region.text)
+                logger.debug(
+                    "Skipping OCR-HaS semantic false positive: %s (chars=%d)",
+                    region.entity_type,
+                    len(region.text or ""),
+                )
                 continue
             # A region is dropped ONLY when it carries no visible ink — an inked
             # margin note or handwriting value is always kept, even outside the
@@ -1393,10 +1405,10 @@ class VisionService:
                     page_em,
                 )
                 logger.debug(
-                    "Skipping inkless OCR region (%s): %s %s",
+                    "Skipping inkless OCR region (%s): %s (chars=%d)",
                     "page-edge/outside-body" if artifact else "blank",
                     region.entity_type,
-                    region.text,
+                    len(region.text or ""),
                 )
                 continue
             if is_ocr_visual_seal:

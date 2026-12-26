@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 from app.models.type_mapping import canonical_type_id, linkage_groups_for_type
 from app.services.bid_mode import _distinctive_len, _name_forms, _subsequence_ratio
@@ -186,7 +187,7 @@ def compute_ocr_box_coref(
             key=lambda entry: (len(entry["primary"]), entry["primary"]),
         )
         digest = hashlib.sha1(
-            f"{canonical_entry['type']}|{canonical_entry['primary']}".encode("utf-8")
+            f"{canonical_entry['type']}|{canonical_entry['primary']}".encode()
         ).hexdigest()[:8]
         coref_id = f"coref_ocr_{digest}"
         for member in members:

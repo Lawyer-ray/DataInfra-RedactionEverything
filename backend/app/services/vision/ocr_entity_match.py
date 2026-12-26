@@ -227,8 +227,8 @@ def _prune_looser_same_text_boxes(
             ):
                 drop_ids.add(id(region))
                 logger.debug(
-                    "Dropped looser same-text box for '%s' (w=%d) — proven tighter twin (w=%d) covers it",
-                    r_text, region.width, other.width,
+                    "Dropped looser same-text box (chars=%d, w=%d) — proven tighter twin (w=%d) covers it",
+                    len(r_text), region.width, other.width,
                 )
                 break
     return [r for r in regions if id(r) not in drop_ids]
@@ -805,7 +805,11 @@ def match_entities_to_ocr(
         normalized_type = _canonical_image_text_type(entity_type)
 
         if _is_low_signal_vision_entity(normalized_type, entity_text):
-            logger.debug("HaS skipped low-signal vision entity: '%s' (%s)", entity_text, normalized_type)
+            logger.debug(
+                "HaS skipped low-signal vision entity: type=%s (chars=%d)",
+                normalized_type,
+                len(entity_text),
+            )
             continue
 
         matched = False
@@ -971,8 +975,10 @@ def match_entities_to_ocr(
                                 not has_position_evidence,
                             ))
                         logger.debug(
-                            "MATCH '%s' in '%s...' across %d lines",
-                            entity_text, block_text[:20], len(line_rects),
+                            "MATCH type=%s (chars=%d) across %d lines",
+                            normalized_type,
+                            len(entity_text),
+                            len(line_rects),
                         )
                     else:
                         single_region = SensitiveRegion(
@@ -993,8 +999,10 @@ def match_entities_to_ocr(
                             not has_position_evidence,
                         ))
                         logger.debug(
-                            "MATCH '%s' in '%s...' @ (%d, %d, %d, %d)",
-                            entity_text, block_text[:20], rl, rt, rw, rh,
+                            "MATCH type=%s (chars=%d) @ (%d, %d, %d, %d)",
+                            normalized_type,
+                            len(entity_text),
+                            rl, rt, rw, rh,
                         )
                     search_from = occurrence_start + max(1, len(entity_text))
                 matched = True
@@ -1027,7 +1035,11 @@ def match_entities_to_ocr(
                     False,
                     False,
                 ))
-                logger.debug("MATCH '%s' ~ '%s' (amount value form)", entity_text, block_text[:20])
+                logger.debug(
+                    "MATCH amount value form (chars=%d -> %d)",
+                    len(entity_text),
+                    len(block_text),
+                )
                 matched = True
 
         # An uncropped whole-block region claimed only through text
@@ -1046,8 +1058,9 @@ def match_entities_to_ocr(
                 _regions_overlap(region, evidenced) for evidenced in evidenced_regions
             ):
                 logger.debug(
-                    "Dropped positionless whole-block claim for '%s' (evidenced region exists)",
-                    region.text,
+                    "Dropped positionless whole-block claim for %s (chars=%d; evidenced region exists)",
+                    region.entity_type,
+                    len(region.text or ""),
                 )
                 continue
             regions.append(region)
@@ -1059,8 +1072,9 @@ def match_entities_to_ocr(
             if wrapped_regions:
                 regions.extend(wrapped_regions)
                 logger.debug(
-                    "MATCH '%s' across %d wrapped block(s)",
-                    entity_text,
+                    "MATCH type=%s (chars=%d) across %d wrapped block(s)",
+                    normalized_type,
+                    len(entity_text),
                     len(wrapped_regions),
                 )
                 matched = True
@@ -1091,7 +1105,12 @@ def match_entities_to_ocr(
                         confidence=_FUZZY_MATCH_CONFIDENCE,
                         source="fuzzy_match",
                     ))
-                    logger.debug("MATCH '%s' ~ '%s...' (fuzzy)", entity_text, block_text[:20])
+                    logger.debug(
+                        "MATCH type=%s (chars=%d) ~ block (chars=%d) (fuzzy)",
+                        normalized_type,
+                        len(entity_text),
+                        len(block_text),
+                    )
                     matched = True
                     break
 
@@ -1122,8 +1141,10 @@ def match_entities_to_ocr(
                         source="table_fallback",
                     ))
                     logger.debug(
-                        "MATCH '%s' in table @ (%d, %d, %d, %d) [fallback]",
-                        entity_text, block.left, block.top, block.width, block.height,
+                        "MATCH type=%s (chars=%d) in table @ (%d, %d, %d, %d) [fallback]",
+                        normalized_type,
+                        len(entity_text),
+                        block.left, block.top, block.width, block.height,
                     )
                     break
 

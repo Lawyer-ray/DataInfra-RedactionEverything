@@ -1,6 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="8" fill="#10a37f"/>
-  <path d="M16 5.5l7.8 2.9v6.1c0 5.2-3.3 9-7.8 10.5-4.5-1.5-7.8-5.3-7.8-10.5V8.4L16 5.5z" fill="#ffffff" opacity="0.94"/>
-  <circle cx="16" cy="14.2" r="2.9" fill="#10a37f"/>
-  <rect x="14.2" y="16.7" width="3.6" height="5.2" rx="1.8" fill="#10a37f"/>
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f0f0f4"/>
+    </linearGradient>
+  </defs>
+  <rect x="3.125" y="3.125" width="25.75" height="25.75" rx="5.8125" fill="url(#paper)" stroke="#09090b" stroke-opacity="0.06" stroke-width="0.1"/>
+  <rect x="8.875" y="9.6875" width="9.375" height="3.5" rx="0.75" fill="#09090b"/>
+  <rect x="19.125" y="9.6875" width="4" height="3.5" rx="0.75" fill="#e4e4e7"/>
+  <rect x="8.875" y="14.25" width="4.25" height="3.5" rx="0.75" fill="#e4e4e7"/>
+  <rect x="14" y="14.25" width="9.125" height="3.5" rx="0.75" fill="#09090b"/>
+  <rect x="8.875" y="18.8125" width="10.375" height="3.5" rx="0.75" fill="#09090b"/>
+  <rect x="20.125" y="18.8125" width="3" height="3.5" rx="0.75" fill="#e4e4e7"/>
 </svg>

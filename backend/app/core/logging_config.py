@@ -8,11 +8,12 @@ import sys
 
 from pythonjsonlogger import jsonlogger
 
+from app.core.log_sanitize import redact_sensitive_text, sanitize_log_value
 from app.core.request_id import request_id_var
 
 
 class RequestIdJsonFormatter(jsonlogger.JsonFormatter):
-    """JSON 格式化器，自动注入 request_id。"""
+    """JSON 格式化器，自动注入 request_id，并在输出前遮蔽敏感信息。"""
 
     def add_fields(self, log_record, record, message_dict):
         super().add_fields(log_record, record, message_dict)
@@ -21,6 +22,18 @@ class RequestIdJsonFormatter(jsonlogger.JsonFormatter):
         log_record["logger"] = record.name
         if not log_record.get("timestamp"):
             log_record["timestamp"] = self.formatTime(record)
+        for key, value in list(log_record.items()):
+            log_record[key] = sanitize_log_value(value)
+
+    def format(self, record):
+        return redact_sensitive_text(super().format(record))
+
+
+class RedactingTextFormatter(logging.Formatter):
+    """文本格式器（DEBUG/开发）：同样在输出前做敏感信息遮蔽。"""
+
+    def format(self, record):
+        return redact_sensitive_text(super().format(record))
 
 
 def setup_logging(json_mode: bool = True, level: int = logging.INFO) -> None:
@@ -45,7 +58,7 @@ def setup_logging(json_mode: bool = True, level: int = logging.INFO) -> None:
             datefmt="%Y-%m-%dT%H:%M:%S",
         )
     else:
-        formatter = logging.Formatter(
+        formatter = RedactingTextFormatter(
             fmt="%(asctime)s [%(name)s] %(levelname)s %(message)s",
             datefmt="%Y-%m-%d %H:%M:%S",
         )

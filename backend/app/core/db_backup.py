@@ -71,11 +71,27 @@ def backup_inventory() -> list[tuple[str, str, str]]:
     return targets
 
 
+def _restrict_dir(path: str) -> None:
+    """备份目录含 auth/jwt_secret/结构化凭据与 database 副本：只允许属主访问。"""
+    try:
+        os.chmod(path, 0o700)
+    except OSError:
+        pass
+
+
+def _restrict_file(path: str) -> None:
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
 def _snapshot_small_file(name: str, src_path: str, backup_dir: str, retention: int) -> str | None:
     """小文件原子快照：读字节 → 写 .tmp → fsync → os.replace（照 auth.py 模式）。"""
     if not os.path.exists(src_path):
         return None
     os.makedirs(backup_dir, exist_ok=True)
+    _restrict_dir(backup_dir)
     timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
     ext = os.path.splitext(src_path)[1] or ".bin"
     final_path = os.path.join(backup_dir, f"{name}_{timestamp}{ext}")
@@ -87,6 +103,10 @@ def _snapshot_small_file(name: str, src_path: str, backup_dir: str, retention: i
             fh.write(payload)
             fh.flush()
             os.fsync(fh.fileno())
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
         os.replace(tmp_path, final_path)
         _cleanup_old_backups(backup_dir, name, retention=retention, ext=ext)
         return final_path
@@ -137,6 +157,7 @@ def backup_sqlite(db_path: str, backup_dir: str | None = None, retention: int | 
     if backup_dir is None:
         backup_dir = os.path.join(os.path.dirname(db_path), "backups")
     os.makedirs(backup_dir, exist_ok=True)
+    _restrict_dir(backup_dir)
 
     timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
     db_name = os.path.splitext(os.path.basename(db_path))[0]
@@ -148,7 +169,8 @@ def backup_sqlite(db_path: str, backup_dir: str | None = None, retention: int | 
         source.backup(dest)
         dest.close()
         source.close()
-        logger.info("Database backup created: %s", backup_path)
+        _restrict_file(backup_path)
+        logger.info("Database backup created: %s", db_name)
         _cleanup_old_backups(backup_dir, db_name, retention=retention)
         return backup_path
     except Exception:

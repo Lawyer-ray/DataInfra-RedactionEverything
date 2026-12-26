@@ -514,7 +514,11 @@ class OcrHasVisionService:
                 logger.info("OCR+HaS ignored %d unrequested OCR visual regions", ignored_visual_count)
 
         if ocr_blocks:
-            logger.debug("OCR all texts: %s", [b.text for b in ocr_blocks])
+            logger.debug(
+                "OCR text blocks: count=%d total_chars=%d",
+                len(ocr_blocks),
+                sum(len(b.text or "") for b in ocr_blocks),
+            )
 
             # 展开表格
             ocr_blocks_for_ner = self._expand_table_blocks(ocr_blocks)

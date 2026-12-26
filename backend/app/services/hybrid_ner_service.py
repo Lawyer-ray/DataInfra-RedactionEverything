@@ -249,7 +249,11 @@ class HybridNERService:
                     )
                     for chunk_result in chunk_results:
                         if isinstance(chunk_result, BaseException):
-                            logger.warning("  HaS chunk failed: %s", chunk_result)
+                            logger.warning(
+                                "  HaS chunk failed: %s (chars=%d)",
+                                type(chunk_result).__name__,
+                                len(str(chunk_result)),
+                            )
                             continue
                         has_entities.extend(chunk_result)
                 else:

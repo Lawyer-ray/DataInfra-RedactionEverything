@@ -1,0 +1,107 @@
+{
+  "raw": {
+    "onnx_shape": [
+      1,
+      5,
+      21504
+    ],
+    "coreml_shape": [
+      1,
+      5,
+      21504
+    ],
+    "coreml_in_name": "image",
+    "coreml_out_name": "var_1222",
+    "onnx_vs_coreml_max_abs_diff": 0.0018310546875,
+    "onnx_vs_coreml_mean_abs_diff": 1.713223900878802e-05,
+    "onnx_max_class_score": 0.01569420099258423,
+    "pt_vs_onnx_max_abs_diff": 0.00341796875,
+    "random10_max_abs_diff": 0.00177001953125
+  },
+  "pipeline": {
+    "0.2": {
+      "confidence_shape": [
+        0,
+        80
+      ],
+      "coordinates_shape": [
+        0,
+        4
+      ],
+      "n_det": 0,
+      "top_conf": []
+    },
+    "0.05": {
+      "confidence_shape": [
+        0,
+        80
+      ],
+      "coordinates_shape": [
+        0,
+        4
+      ],
+      "n_det": 0,
+      "top_conf": []
+    },
+    "0.01": {
+      "confidence_shape": [
+        1,
+        80
+      ],
+      "coordinates_shape": [
+        1,
+        4
+      ],
+      "n_det": 1,
+      "top_conf": [
+        0.01490020751953125,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "latency_ms": {
+    "ort_cpu": {
+      "median": 151.381270501588,
+      "min": 116.00799999723677,
+      "p90": 210.2659291980672
+    },
+    "coreml_raw_fp32_all": {
+      "median": 15.28889600012917,
+      "min": 13.42662499519065,
+      "p90": 15.9969788917806
+    },
+    "coreml_nms_fp16_all": {
+      "median": 13.237562496215105,
+      "min": 9.789125004317611,
+      "p90": 17.869367005187087
+    },
+    "coreml_raw_cpu_only": {
+      "median": 74.24060399353039,
+      "min": 64.21158299781382,
+      "p90": 79.32050420058658
+    },
+    "coreml_raw_cpu_and_ne": {
+      "median": 75.49633299640846,
+      "min": 70.61650000105146,
+      "p90": 79.35903750330908
+    },
+    "coreml_raw_cpu_and_gpu": {
+      "median": 15.716687492385972,
+      "min": 13.109332998283207,
+      "p90": 16.11827559536323
+    },
+    "pt_cpu_forward": {
+      "median": 259.7656045036274,
+      "min": 203.89354199869558,
+      "p90": 270.55337500351015
+    },
+    "pt_mps_half_forward": {
+      "median": 19.451583495538216,
+      "min": 16.000957999494858,
+      "p90": 21.972466200531926
+    }
+  }
+}

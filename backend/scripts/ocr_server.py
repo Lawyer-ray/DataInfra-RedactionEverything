@@ -987,8 +987,8 @@ def _drop_uncorroborated_overlaps(mapped: list[OCRBox]) -> int:
                 mapped.remove(box)
                 dropped += 1
                 print(
-                    f"[OCR] dropped uncorroborated artifact: {box.text!r} "
-                    f"inside {owner.text!r}",
+                    f"[OCR] dropped uncorroborated artifact: chars={len(box.text or '')} "
+                    f"inside chars={len(owner.text or '')}",
                     flush=True,
                 )
                 break

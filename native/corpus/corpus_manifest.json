@@ -1,0 +1,317 @@
+{
+  "scanned_10p.pdf": {
+    "page_size": [
+      1240,
+      1753
+    ],
+    "pages": 10,
+    "identity": [
+      {
+        "page": 1,
+        "PERSON": [
+          "张建国"
+        ],
+        "PHONE": [
+          "13811112222"
+        ],
+        "ID_CARD": [
+          "31010119880312456X"
+        ],
+        "BANK_CARD": [
+          "6222021001112223331"
+        ],
+        "EMAIL": [
+          "wanglina@shulian.com"
+        ],
+        "ADDRESS": [
+          "北京市海淀区中关村大街27号3层301室"
+        ],
+        "INSTITUTION_NAME": [
+          "北京数联智能科技有限公司"
+        ]
+      },
+      {
+        "page": 2,
+        "PERSON": [
+          "王丽娜"
+        ],
+        "PHONE": [
+          "13922223333"
+        ],
+        "ID_CARD": [
+          "110105196512087892"
+        ],
+        "BANK_CARD": [
+          "6217000010012343334"
+        ],
+        "EMAIL": [
+          "lina.wang@example.com"
+        ],
+        "ADDRESS": [
+          "上海市浦东新区世纪大道100号5层"
+        ],
+        "INSTITUTION_NAME": [
+          "上海云图信息技术有限公司"
+        ]
+      },
+      {
+        "page": 3,
+        "PERSON": [
+          "李文博"
+        ],
+        "PHONE": [
+          "13733334444"
+        ],
+        "ID_CARD": [
+          "440106199210083454"
+        ],
+        "BANK_CARD": [
+          "6228480402564893335"
+        ],
+        "EMAIL": [
+          "liwenbo@example.org"
+        ],
+        "ADDRESS": [
+          "广东省广州市天河区体育西路50号"
+        ],
+        "INSTITUTION_NAME": [
+          "广州启明数据服务有限公司"
+        ]
+      },
+      {
+        "page": 4,
+        "PERSON": [
+          "陈晓东"
+        ],
+        "PHONE": [
+          "13644445555"
+        ],
+        "ID_CARD": [
+          "320102198507154324"
+        ],
+        "BANK_CARD": [
+          "6222081202000123339"
+        ],
+        "EMAIL": [
+          "chen.xd@example.net"
+        ],
+        "ADDRESS": [
+          "江苏省南京市鼓楼区中山北路12号"
+        ],
+        "INSTITUTION_NAME": [
+          "南京星河软件有限公司"
+        ]
+      },
+      {
+        "page": 5,
+        "PERSON": [
+          "赵德柱"
+        ],
+        "PHONE": [
+          "13555556666"
+        ],
+        "ID_CARD": [
+          "330106197708209873"
+        ],
+        "BANK_CARD": [
+          "6214830157112233338"
+        ],
+        "EMAIL": [
+          "zhao.dz@example.com"
+        ],
+        "ADDRESS": [
+          "浙江省杭州市西湖区文三路88号"
+        ],
+        "INSTITUTION_NAME": [
+          "杭州远航网络科技有限公司"
+        ]
+      },
+      {
+        "page": 6,
+        "PERSON": [
+          "孙美玲"
+        ],
+        "PHONE": [
+          "13466667777"
+        ],
+        "ID_CARD": [
+          "510107199503112348"
+        ],
+        "BANK_CARD": [
+          "6222024402012343335"
+        ],
+        "EMAIL": [
+          "sunml@example.com"
+        ],
+        "ADDRESS": [
+          "四川省成都市武侯区人民南路四段20号"
+        ],
+        "INSTITUTION_NAME": [
+          "成都锦程咨询有限公司"
+        ]
+      },
+      {
+        "page": 7,
+        "PERSON": [
+          "周海燕"
+        ],
+        "PHONE": [
+          "13377778888"
+        ],
+        "ID_CARD": [
+          "420106198811256789"
+        ],
+        "BANK_CARD": [
+          "6225880123456783333"
+        ],
+        "EMAIL": [
+          "zhouhy@example.org"
+        ],
+        "ADDRESS": [
+          "湖北省武汉市武昌区中南路9号"
+        ],
+        "INSTITUTION_NAME": [
+          "武汉长江信息技术有限公司"
+        ]
+      },
+      {
+        "page": 8,
+        "PERSON": [
+          "吴志强"
+        ],
+        "PHONE": [
+          "13288889999"
+        ],
+        "ID_CARD": [
+          "370102198203147650"
+        ],
+        "BANK_CARD": [
+          "6212261611002343336"
+        ],
+        "EMAIL": [
+          "wuzq@example.net"
+        ],
+        "ADDRESS": [
+          "山东省济南市历下区经十路150号"
+        ],
+        "INSTITUTION_NAME": [
+          "济南泉城数据有限公司"
+        ]
+      },
+      {
+        "page": 9,
+        "PERSON": [
+          "郑小芳"
+        ],
+        "PHONE": [
+          "13199990000"
+        ],
+        "ID_CARD": [
+          "610104199110062348"
+        ],
+        "BANK_CARD": [
+          "6227002930041233338"
+        ],
+        "EMAIL": [
+          "zhengxf@example.com"
+        ],
+        "ADDRESS": [
+          "陕西省西安市碑林区南大街30号"
+        ],
+        "INSTITUTION_NAME": [
+          "西安古都智能有限公司"
+        ]
+      },
+      {
+        "page": 10,
+        "PERSON": [
+          "冯国华"
+        ],
+        "PHONE": [
+          "13000001111"
+        ],
+        "ID_CARD": [
+          "430104197907181237"
+        ],
+        "BANK_CARD": [
+          "6217995510012343330"
+        ],
+        "EMAIL": [
+          "fengh@example.org"
+        ],
+        "ADDRESS": [
+          "湖南省长沙市岳麓区麓山南路66号"
+        ],
+        "INSTITUTION_NAME": [
+          "长沙湘江科技有限公司"
+        ]
+      }
+    ]
+  },
+  "image_contract.png": {
+    "page_size": [
+      1240,
+      1753
+    ],
+    "pages": 1,
+    "identity": [
+      {
+        "page": 1,
+        "PERSON": [
+          "张建国"
+        ],
+        "PHONE": [
+          "13811112222"
+        ],
+        "ID_CARD": [
+          "31010119880312456X"
+        ],
+        "BANK_CARD": [
+          "6222021001112223331"
+        ],
+        "EMAIL": [
+          "wanglina@shulian.com"
+        ],
+        "ADDRESS": [
+          "北京市海淀区中关村大街27号3层301室"
+        ],
+        "INSTITUTION_NAME": [
+          "北京数联智能科技有限公司"
+        ]
+      }
+    ]
+  },
+  "text_contract.txt": {
+    "identity": [
+      {
+        "PERSON": [
+          "张建国",
+          "王丽娜",
+          "李文博",
+          "陈晓东"
+        ],
+        "PHONE": [
+          "13811112222",
+          "13922223333"
+        ],
+        "ID_CARD": [
+          "310101198803124567"
+        ],
+        "BANK_CARD": [
+          "6222021001112223334"
+        ],
+        "EMAIL": [
+          "wanglina@shulian.com"
+        ],
+        "ADDRESS": [
+          "北京市海淀区中关村大街27号3层301室"
+        ],
+        "INSTITUTION_NAME": [
+          "北京数联智能科技有限公司",
+          "上海云图信息技术有限公司"
+        ]
+      }
+    ]
+  },
+  "note": "scanned_10p ID cards and bank cards are checksum/Luhn valid; text_contract.txt is copied verbatim from e2e/corpus/legal/contract_01.txt"
+}

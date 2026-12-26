@@ -37,6 +37,13 @@ def svc(monkeypatch):
     monkeypatch.setattr("app.services.vision.locate_grounding.settings.LA_SIGNATURE_URL", "", raising=False)
     monkeypatch.setattr("app.services.vision.locate_grounding.settings.VISUAL_SEAL_COLOR_CASCADE", False, raising=False)
     monkeypatch.setattr("app.services.vision.locate_grounding.settings.VISUAL_EDGE_SEAL_REFINE", False, raising=False)
+    # 本地 .env 可以把 official_seal 排除在 tile retry 之外；这个用例测的是
+    # 「tile 恒跑 + gap-filter 去重」的新契约，不能被本机覆盖左右。
+    monkeypatch.setattr(
+        "app.services.vision.locate_grounding.settings.VISUAL_TILE_RETRY_EXCLUDE_SLUGS",
+        "",
+        raising=False,
+    )
     monkeypatch.setattr(
         LocateAnythingGroundingService,
         "_drop_solid_fill_seals",

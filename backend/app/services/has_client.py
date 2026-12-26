@@ -178,7 +178,10 @@ class HaSClient:
         # 安全访问嵌套结构，避免 KeyError/IndexError
         choices = data.get("choices")
         if not choices or not isinstance(choices, list) or len(choices) == 0:
-            logger.error("HaS 模型返回无 choices: %.200s", str(data))
+            logger.error(
+                "HaS 模型返回无 choices: keys=%s",
+                sorted(str(k) for k in data.keys()) if isinstance(data, dict) else type(data).__name__,
+            )
             return ""
         choice = choices[0]
         finish_reason = choice.get("finish_reason")
@@ -539,7 +542,10 @@ If nothing matches, return {{}}.
             response = self._call_model(messages, max_tokens=max_tokens, temperature=temperature)
             parse_mode, result = self._try_parse_json_object(response)
             if result is None:
-                logger.warning("HaS NER response could not be parsed as JSON: %.200s", response)
+                logger.warning(
+                    "HaS NER response could not be parsed as JSON (chars=%d)",
+                    len(str(response or "")),
+                )
                 if type_guidance is None and len(types) > _NER_REBATCH_TYPE_THRESHOLD:
                     from app.core.config import settings
                     target = max(_NER_TYPE_BATCH_TARGET_TOKENS_FLOOR, int(settings.HAS_NER_TYPE_BATCH_TARGET_TOKENS))
