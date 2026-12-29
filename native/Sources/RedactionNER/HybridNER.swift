@@ -108,6 +108,7 @@ public final class HybridNERService: @unchecked Sendable {
         if !semanticTypes.isEmpty {
             let chunks = Self.buildHasCandidateChunks(text: text)
             for chunk in chunks {
+                if Task.isCancelled { return [] }
                 do {
                     let ents = try haSChunkEntities(chunk: chunk, fullText: text, semanticTypes: semanticTypes)
                     let filtered = ents.filter { enabledTypeIDs.contains(canonicalTypeID($0.type)) }

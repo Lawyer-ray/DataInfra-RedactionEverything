@@ -6,10 +6,7 @@ import type { BoundingBox as EditorBox } from '@/components/ImageBBoxEditor';
 import { localizeErrorMessage } from '@/utils/localizeError';
 import type { BatchWizardPersistedConfig } from '@/services/batchPipeline';
 import { putItemReviewDraft } from '@/services/jobsApi';
-import {
-  buildTextSegments,
-  type TextSegment,
-} from '@/utils/textRedactionSegments';
+import { buildTextSegments, type TextSegment } from '@/utils/textRedactionSegments';
 import type {
   BatchRow,
   ReviewEntity,
@@ -127,14 +124,14 @@ export function useBatchReview(
   // Tracks which pages the user has actually viewed in this file. We gate the
   // "confirm redaction" button behind visiting every page — users were
   // confirming a multi-page PDF after only seeing page 1.
-  const [visitedReviewPages, setVisitedReviewPages] = useState<Set<number>>(() => new Set([1]));
+  const [visitedReviewPages, setVisitedReviewPages] = useState<Set<number>>(() => new Set());
   const [reviewLoading, setReviewLoading] = useState(false);
   const [reviewLoadError, setReviewLoadError] = useState<string | null>(null);
   const [reviewExecuteLoading, setReviewExecuteLoading] = useState(false);
   const [reviewDraftSaving, setReviewDraftSaving] = useState(false);
   const [reviewDraftError, setReviewDraftError] = useState<string | null>(null);
-  const [reviewImagePreview, setReviewImagePreview] = useState('');
-  const [reviewOrigImageBlobUrl, setReviewOrigImageBlobUrl] = useState('');
+  const [fixturePreview, setReviewImagePreview] = useState('');
+  const [fixtureOriginal, setReviewOrigImageBlobUrl] = useState('');
   const [reviewTextUndoStack, setReviewTextUndoStack] = useState<ReviewEntity[][]>([]);
   const [reviewTextRedoStack, setReviewTextRedoStack] = useState<ReviewEntity[][]>([]);
   const [reviewImageUndoStack, setReviewImageUndoStack] = useState<EditorBox[][]>([]);
@@ -176,21 +173,14 @@ export function useBatchReview(
   // Reset the visited set whenever the active file changes so the gate applies
   // fresh to the new document.
   useEffect(() => {
-    setVisitedReviewPages(new Set([1]));
+    setVisitedReviewPages(new Set());
   }, [reviewFile?.file_id]);
 
   const setReviewCurrentPage = useCallback(
     (page: number) => {
       setReviewCurrentPageState((prev) => {
         const next = Number.isFinite(page) ? Math.trunc(page) : prev;
-        const clamped = Math.min(Math.max(1, next), Math.max(1, reviewTotalPages));
-        setVisitedReviewPages((visited) => {
-          if (visited.has(clamped)) return visited;
-          const updated = new Set(visited);
-          updated.add(clamped);
-          return updated;
-        });
-        return clamped;
+        return Math.min(Math.max(1, next), Math.max(1, reviewTotalPages));
       });
     },
     [reviewTotalPages],
@@ -489,12 +479,6 @@ export function useBatchReview(
     [visibleReviewBoxes],
   );
   const totalReviewBoxCount = reviewBoxes.length;
-  const reviewImagePreviewSrc = useMemo(() => {
-    if (!reviewImagePreview) return '';
-    return reviewImagePreview.startsWith('data:')
-      ? reviewImagePreview
-      : `data:image/png;base64,${reviewImagePreview}`;
-  }, [reviewImagePreview]);
 
   const reviewData = useBatchReviewData({
     step,
@@ -539,6 +523,24 @@ export function useBatchReview(
     setMsg,
   });
 
+  const reviewOrigImageBlobUrl = isPreviewMode ? fixtureOriginal : reviewData.reviewOriginal.url;
+  const reviewImagePreview = isPreviewMode ? fixturePreview : reviewData.reviewMaskedImage;
+  const reviewImagePreviewSrc = useMemo(() => {
+    if (!reviewImagePreview || reviewImagePreview.startsWith('data:')) return reviewImagePreview;
+    return `data:image/png;base64,${reviewImagePreview}`;
+  }, [reviewImagePreview]);
+
+  // A click alone cannot mark a required page as reviewed. A slow or failed
+  // image fetch must not silently unlock confirmation for an unseen page.
+  const reviewPageReady = !reviewFile?.isImageMode || !!reviewOrigImageBlobUrl;
+  const reviewFileId = reviewFile?.file_id;
+  useEffect(() => {
+    if (step !== 4 || !reviewFileId || reviewLoading || reviewLoadError || !reviewPageReady) return;
+    setVisitedReviewPages((visited) =>
+      visited.has(reviewCurrentPage) ? visited : new Set(visited).add(reviewCurrentPage),
+    );
+  }, [step, reviewFileId, reviewLoading, reviewLoadError, reviewPageReady, reviewCurrentPage]);
+
   return {
     reviewIndex,
     setReviewIndex,
@@ -550,7 +552,7 @@ export function useBatchReview(
     reviewCurrentPage,
     reviewTotalPages,
     reviewAllPagesVisited,
-    reviewRequiredPagesVisited,
+    reviewRequiredPagesVisited: reviewRequiredPagesVisited && reviewPageReady,
     visitedReviewPagesCount: visitedReviewPages.size,
     reviewPageSummaries,
     reviewHitPageCount,
@@ -561,7 +563,8 @@ export function useBatchReview(
     reviewPages,
     setReviewPages,
     reviewLoading,
-    reviewLoadError,
+    reviewLoadError:
+      reviewLoadError || (reviewData.reviewOriginal.failed ? t('common.loadFailed') : null),
     reviewExecuteLoading,
     setReviewExecuteLoading,
     reviewDraftSaving,
@@ -606,7 +609,10 @@ export function useBatchReview(
     buildCurrentReviewDraftPayload,
     flushCurrentReviewDraft,
     navigateReviewIndex,
-    loadReviewData: reviewData.loadReviewData,
+    // Retry an unavailable page without resetting unsaved changes in the document.
+    loadReviewData: reviewData.reviewOriginal.failed
+      ? async () => reviewData.reviewOriginal.retry()
+      : reviewData.loadReviewData,
     rerunCurrentItemRecognition: reviewData.rerunCurrentItemRecognition,
     rerunRecognitionLoading: reviewData.rerunRecognitionLoading,
   };

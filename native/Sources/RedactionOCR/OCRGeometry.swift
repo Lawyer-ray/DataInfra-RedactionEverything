@@ -41,6 +41,7 @@ public struct SensitiveRegion: Sendable, Equatable {
     public var confidence: Double
     public var source: String
     public var page: Int
+    public var entityID: String? = nil
     public init(text: String, entityType: String, left: Int, top: Int, width: Int, height: Int,
                 confidence: Double, source: String, page: Int = 1) {
         self.text = text; self.entityType = entityType
@@ -101,11 +102,9 @@ public enum OCRGeometry {
         return em * cjkLineHeightRatio
     }
 
-    /// _entity_span_char_boxes-like: map entity span onto block chars by monotone glyph
-    /// alignment (simplified: exact/subsequence match with whitespace removed).
-    static func spanCharBoxes(block: OCRTextBlock, searchText: String, spanStart: Int, spanEnd: Int) -> [OCRCharPx?]? {
-        guard !block.chars.isEmpty else { return nil }
-        // Build glyph list (non-whitespace) from block chars
+    /// Align a block once in the same non-whitespace Character space as OcrHasNer.
+    /// Never index these arrays with UTF-16 offsets (e.g. after a non-BMP surname).
+    private static func alignedBoxes(_ block: OCRTextBlock, glyphs searchGlyphs: [Character]) -> [OCRCharPx?] {
         var charGlyphs: [Character] = []
         var glyphBoxes: [OCRCharPx] = []
         for c in block.chars {
@@ -114,61 +113,45 @@ public enum OCRGeometry {
                 glyphBoxes.append(c)
             }
         }
-        if glyphBoxes.isEmpty { return nil }
-        // Map raw [spanStart, spanEnd) to glyph indices
-        let searchChars = Array(searchText)
-        var searchGlyphs: [Character] = []
-        var spanGlyphStart = 0, spanGlyphEnd = 0
-        for (idx, ch) in searchChars.enumerated() {
-            if ch.isWhitespace { continue }
-            if idx < spanStart { spanGlyphStart += 1 }
-            if idx < spanEnd { spanGlyphEnd += 1 }
-            searchGlyphs.append(ch)
-        }
-        if spanGlyphEnd <= spanGlyphStart { return nil }
-        let charStr = String(charGlyphs)
-        let searchStr = String(searchGlyphs)
+        guard !charGlyphs.isEmpty else { return [] }
+        if searchGlyphs == charGlyphs { return glyphBoxes.map { $0 } }
+        // Keep the quadratic fallback under ~2 MiB of cells for noisy long lines.
+        // Unproven endpoints cause full-block coverage, never a guessed crop.
+        guard searchGlyphs.count + 1 <= 262_144 / (charGlyphs.count + 1) else { return [] }
         var boxByGlyph = [OCRCharPx?](repeating: nil, count: searchGlyphs.count)
-        if searchStr == charStr {
-            boxByGlyph = glyphBoxes.map { Optional($0) }
-        } else {
-            // longest common subsequence matching (simplified SequenceMatcher)
-            let matches = lcsMatch(Array(searchStr), Array(charStr))
-            for (sp, cp, len) in matches {
-                for off in 0..<len { boxByGlyph[sp + off] = glyphBoxes[cp + off] }
-            }
-            // unique-glyph recovery
-            var consumed = Set<Int>()
-            for (_, cp, len) in matches { consumed.formUnion(cp..<(cp + len)) }
-            var unmatchedSearch: [Character: [Int]] = [:]
-            for (i, g) in searchGlyphs.enumerated() where boxByGlyph[i] == nil {
-                unmatchedSearch[g, default: []].append(i)
-            }
-            var unmatchedChars: [Character: [Int]] = [:]
-            for (i, g) in charGlyphs.enumerated() where !consumed.contains(i) {
-                unmatchedChars[g, default: []].append(i)
-            }
-            for (g, spList) in unmatchedSearch {
-                if let cpList = unmatchedChars[g], spList.count == 1, cpList.count == 1 {
-                    boxByGlyph[spList[0]] = glyphBoxes[cpList[0]]
-                }
+        let matches = lcsMatch(searchGlyphs, charGlyphs)
+        var consumed = Set<Int>()
+        for (sp, cp, len) in matches {
+            for off in 0..<len { boxByGlyph[sp + off] = glyphBoxes[cp + off] }
+            consumed.formUnion(cp..<(cp + len))
+        }
+        // Recover unique glyphs missed by the monotone alignment.
+        var unmatchedSearch: [Character: [Int]] = [:]
+        for (i, g) in searchGlyphs.enumerated() where boxByGlyph[i] == nil {
+            unmatchedSearch[g, default: []].append(i)
+        }
+        var unmatchedChars: [Character: [Int]] = [:]
+        for (i, g) in charGlyphs.enumerated() where !consumed.contains(i) {
+            unmatchedChars[g, default: []].append(i)
+        }
+        for (g, spList) in unmatchedSearch {
+            if let cpList = unmatchedChars[g], spList.count == 1, cpList.count == 1 {
+                boxByGlyph[spList[0]] = glyphBoxes[cpList[0]]
             }
         }
-        let spanBoxes = Array(boxByGlyph[spanGlyphStart..<spanGlyphEnd])
-        // first/last proven guard
-        guard let first = spanBoxes.first, first != nil,
-              let last = spanBoxes.last, last != nil else { return nil }
-        return spanBoxes
+        return boxByGlyph
     }
 
     /// Simple LCS-based matching blocks (approximate difflib SequenceMatcher.get_matching_blocks).
-    static func lcsMatch(_ a: [Character], _ b: [Character]) -> [(Int, Int, Int)] {
+    private static func lcsMatch(_ a: [Character], _ b: [Character]) -> [(Int, Int, Int)] {
         let n = a.count, m = b.count
         if n == 0 || m == 0 { return [] }
-        var dp = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1)
+        let strideWidth = m + 1
+        var dp = [Int](repeating: 0, count: (n + 1) * strideWidth)
         for i in stride(from: n - 1, through: 0, by: -1) {
             for j in stride(from: m - 1, through: 0, by: -1) {
-                dp[i][j] = a[i] == b[j] ? dp[i + 1][j + 1] + 1 : max(dp[i + 1][j], dp[i][j + 1])
+                let k = i * strideWidth + j
+                dp[k] = a[i] == b[j] ? dp[k + strideWidth + 1] + 1 : max(dp[k + strideWidth], dp[k + 1])
             }
         }
         var blocks: [(Int, Int, Int)] = []
@@ -179,24 +162,22 @@ public enum OCRGeometry {
                 while i + len < n && j + len < m && a[i + len] == b[j + len] { len += 1 }
                 blocks.append((i, j, len))
                 i += len; j += len
-            } else if dp[i + 1][j] >= dp[i][j + 1] { i += 1 } else { j += 1 }
+            } else if dp[(i + 1) * strideWidth + j] >= dp[i * strideWidth + j + 1] { i += 1 } else { j += 1 }
         }
         return blocks
     }
 
     /// _line_rects_from_span_boxes + grow logic (simplified for single-line).
-    static func entityCharBoxLineRects(block: OCRTextBlock, searchText: String,
-                                       spanStart: Int, spanEnd: Int,
-                                       lineHeight: Double?) -> [(Int, Int, Int, Int)]? {
-        guard let spanBoxes = spanCharBoxes(block: block, searchText: searchText,
-                                            spanStart: spanStart, spanEnd: spanEnd) else { return nil }
-        let blockEm = medianSingleCJKWidth(block.chars)
+    private static func entityCharBoxLineRects(block: OCRTextBlock, spanBoxes: ArraySlice<OCRCharPx?>,
+                                               blockEm: Double?, lineHeight: Double?) -> [(Int, Int, Int, Int)]? {
+        guard let first = spanBoxes.first, first != nil,
+              let last = spanBoxes.last, last != nil else { return nil }
         var rects: [(Int, Int, Int, Int)] = []
         var current: (Int, Int, Int, Int)?
         var prevX1: Double?
         for box in spanBoxes {
             guard let b = box else { continue }
-            let x1 = Double(b.x1), y1 = Double(b.y1), x2 = Double(b.x2), y2 = Double(b.y2)
+            let x1 = Double(b.x1)
             if let px = prevX1, current != nil {
                 let rowBreak = blockEm == nil ? x1 < px : x1 <= px - blockEm!
                 if rowBreak { if let c = current { rects.append(c) }; current = nil }
@@ -207,7 +188,6 @@ public enum OCRGeometry {
                 current = (b.x1, b.y1, b.x2, b.y2)
             }
             prevX1 = x1
-            _ = (y1, y2)
         }
         if let c = current { rects.append(c) }
         rects = rects.filter { $0.2 > $0.0 }
@@ -239,70 +219,66 @@ public enum OCRGeometry {
         return rects.isEmpty ? nil : rects
     }
 
-    /// Core of match_entities_to_ocr: whole-block containment → char crop → else whole block.
-    /// `entities` are (type, text) pairs (type = canonical entity type id).
+    /// Match every occurrence, including overlapping values. The NER service
+    /// strips whitespace from values; use compact glyphs on both sides, while
+    /// retaining the original entity text for the review selection.
     public static func matchEntitiesToOCR(blocks: [OCRTextBlock], entities: [(type: String, text: String)]) -> [SensitiveRegion] {
+        struct Needle: Hashable {
+            let type: String
+            let text: String
+            let glyphs: [Character]
+        }
+        var seen = Set<Needle>()
+        var byFirst: [Character: [Needle]] = [:]
+        for entity in entities {
+            let glyphs = entity.text.compactMap { $0.isWhitespace ? nil : $0 }
+            guard let first = glyphs.first else { continue }
+            let needle = Needle(type: entity.type, text: entity.text, glyphs: glyphs)
+            if seen.insert(needle).inserted { byFirst[first, default: []].append(needle) }
+        }
+        guard !byFirst.isEmpty else { return [] }
         let lineHeight = documentLineHeight(blocks)
         var regions: [SensitiveRegion] = []
-        for entity in entities {
-            let text = entity.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if text.isEmpty { continue }
-            for block in blocks {
-                let r = (block.text as NSString).range(of: text)
-                if r.location == NSNotFound { continue }
-                let start = r.location
-                let end = r.location + r.length
-                let lineRects = entityCharBoxLineRects(block: block, searchText: block.text,
-                                                       spanStart: start, spanEnd: end, lineHeight: lineHeight)
-                if let lr = lineRects, lr.count == 1 {
-                    let (x1, y1, x2, y2) = lr[0]
-                    regions.append(SensitiveRegion(text: text, entityType: entity.type,
-                                                   left: x1, top: y1, width: x2 - x1, height: y2 - y1,
-                                                   confidence: 1.0, source: "text_match"))
-                } else if let lr = lineRects, lr.count > 1 {
-                    for (x1, y1, x2, y2) in lr {
-                        regions.append(SensitiveRegion(text: text, entityType: entity.type,
+        for block in blocks {
+            let glyphs = block.text.compactMap { $0.isWhitespace ? nil : $0 }
+            lazy var aligned = alignedBoxes(block, glyphs: glyphs)
+            lazy var blockEm = medianSingleCJKWidth(block.chars)
+            for i in glyphs.indices {
+                guard let candidates = byFirst[glyphs[i]] else { continue }
+                for needle in candidates where glyphs[i...].starts(with: needle.glyphs) {
+                    let end = i + needle.glyphs.count
+                    let span = aligned.isEmpty ? [] : aligned[i..<end]
+                    let rects = entityCharBoxLineRects(block: block, spanBoxes: span,
+                                                       blockEm: blockEm, lineHeight: lineHeight)
+                    for (x1, y1, x2, y2) in rects ?? [(block.left, block.top, block.right, block.bottom)] {
+                        regions.append(SensitiveRegion(text: needle.text, entityType: needle.type,
                                                        left: x1, top: y1, width: x2 - x1, height: y2 - y1,
                                                        confidence: 1.0, source: "text_match"))
                     }
-                } else {
-                    // Fallback whole block
-                    regions.append(SensitiveRegion(text: text, entityType: entity.type,
-                                                   left: block.left, top: block.top,
-                                                   width: block.right - block.left,
-                                                   height: block.bottom - block.top,
-                                                   confidence: 1.0, source: "text_match"))
                 }
             }
         }
         return dedupeRegions(regions)
     }
 
-    /// Port of `_dedupe_ocr_regions` (ocr_entity_match.py): drop outer boxes fully
-    /// containing a strictly smaller same-type same-text box, then containment-only dedupe.
+    /// Only compare boxes that are selected and exported together. A larger
+    /// enclosing entity can be deselected, and a whole-block fallback can cover
+    /// an additional occurrence that did not have reliable glyph boxes.
     public static func dedupeRegions(_ regions: [SensitiveRegion]) -> [SensitiveRegion] {
-        func contains(_ outer: SensitiveRegion, _ inner: SensitiveRegion) -> Bool {
-            outer.left <= inner.left && outer.top <= inner.top
-                && outer.left + outer.width >= inner.left + inner.width
-                && outer.top + outer.height >= inner.top + inner.height
+        struct Selection: Hashable {
+            let page: Int
+            let entityID: String?
+            let type: String
+            let text: String
         }
-        // tightest filter: drop region if another same type/text is strictly smaller and inside it
-        let tightest = regions.filter { r in
-            !regions.contains { other in
-                other.entityType == r.entityType && other.text == r.text
-                    && other.width * other.height < r.width * r.height
-                    && contains(r, other) && !(other.left == r.left && other.top == r.top && other.width == r.width && other.height == r.height)
-            }
-        }
-        // containment-only dedupe: order by descending area; drop box fully covered by union of kept
-        let ordered = tightest.sorted { a, b in a.width * a.height > b.width * b.height }
+        var covers: [Selection: [(Int, Int, Int, Int)]] = [:]
+        let ordered = regions.sorted { a, b in a.width * a.height > b.width * b.height }
         var kept: [SensitiveRegion] = []
         for box in ordered {
-            if !kept.isEmpty {
-                let covered = coveredByUnion(target: (box.left, box.top, box.width, box.height),
-                                             covers: kept.map { ($0.left, $0.top, $0.width, $0.height) })
-                if covered { continue }
-            }
+            let key = Selection(page: box.page, entityID: box.entityID, type: box.entityType, text: box.text)
+            let rect = (box.left, box.top, box.width, box.height)
+            if let existing = covers[key], coveredByUnion(target: rect, covers: existing) { continue }
+            covers[key, default: []].append(rect)
             kept.append(box)
         }
         return kept
@@ -319,6 +295,7 @@ public enum OCRGeometry {
         for (cx, cy, cw, ch) in covers {
             let x1 = max(tx1, cx), y1 = max(ty1, cy)
             let x2 = min(tx2, cx + cw), y2 = min(ty2, cy + ch)
+            if x1 == tx1 && x2 == tx2 && y1 == ty1 && y2 == ty2 { return true }
             if x2 > x1 && y2 > y1 {
                 clipped.append((x1, y1, x2, y2))
                 xs.insert(x1); xs.insert(x2); ys.insert(y1); ys.insert(y2)

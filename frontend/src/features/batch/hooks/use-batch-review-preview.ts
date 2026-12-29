@@ -37,7 +37,7 @@ export function useReviewTextPreviewMap(deps: ReviewTextPreviewMapDeps): void {
     if (isPreviewMode) return;
     if (step !== 4 || !reviewFile || reviewLoading || reviewFile.isImageMode) return;
     if (!reviewTextContent) {
-      setPreviewEntityMap({});
+      if (Object.keys(previewEntityMap).length) setPreviewEntityMap({});
       return;
     }
     if (reviewEntities.length === 0) return;
@@ -45,7 +45,10 @@ export function useReviewTextPreviewMap(deps: ReviewTextPreviewMapDeps): void {
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const map = await fetchCachedBatchPreviewMap(reviewEntities, cfg.replacementMode, cfg);
+        const map = await fetchCachedBatchPreviewMap(reviewEntities, cfg.replacementMode, {
+          bidMode: cfg.bidMode,
+          bidKeepNamesText: cfg.bidKeepNamesText,
+        });
         if (!controller.signal.aborted) setPreviewEntityMap(map);
       } catch {
         /* ignore aborted */
@@ -79,12 +82,9 @@ type ReviewImagePreviewDeps = Pick<
   | 'visibleReviewBoxes'
   | 'reviewCurrentPage'
   | 'reviewLoading'
-  | 'setReviewImagePreview'
 >;
 
-export function useReviewImagePreview(deps: ReviewImagePreviewDeps): {
-  reviewImagePreviewLoading: boolean;
-} {
+export function useReviewImagePreview(deps: ReviewImagePreviewDeps) {
   const {
     step,
     reviewFile,
@@ -93,10 +93,7 @@ export function useReviewImagePreview(deps: ReviewImagePreviewDeps): {
     visibleReviewBoxes,
     reviewCurrentPage,
     reviewLoading,
-    setReviewImagePreview,
   } = deps;
-
-  const [reviewImagePreviewLoading, setReviewImagePreviewLoading] = useState(false);
 
   // Content signature for the preview request. Step 4 polls row data every
   // 1.5s while files are unsettled, which rebuilds reviewFile/visibleReviewBoxes
@@ -129,57 +126,59 @@ export function useReviewImagePreview(deps: ReviewImagePreviewDeps): {
     [visibleReviewBoxes, reviewCurrentPage],
   );
 
-  useEffect(() => {
-    if (isPreviewMode) return;
-    if (step !== 4 || !reviewImagePreviewFileId || reviewLoading) return;
-
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      try {
-        setReviewImagePreviewLoading(true);
-        const imageBase64 = await batchPreviewImage(
-          {
+  const active = step === 4 && !isPreviewMode && !reviewLoading;
+  const { imageRedactionMethod, imageRedactionStrength, bidMode, bidKeepNamesText } = cfg;
+  const request = useMemo(
+    () =>
+      active && reviewImagePreviewFileId
+        ? {
             file_id: reviewImagePreviewFileId,
             page: reviewCurrentPage,
-            bounding_boxes: JSON.parse(reviewImagePreviewBoxesJson),
+            boxesJson: reviewImagePreviewBoxesJson,
             config: {
               replacement_mode: ReplacementMode.STRUCTURED,
               entity_types: [],
               custom_replacements: {},
-              image_redaction_method: cfg.imageRedactionMethod ?? 'blackout',
-              image_redaction_strength: cfg.imageRedactionStrength ?? 75,
-              ...bidPreviewPayload(cfg),
+              image_redaction_method: imageRedactionMethod ?? 'blackout',
+              image_redaction_strength: imageRedactionStrength ?? 75,
+              ...bidPreviewPayload({ bidMode, bidKeepNamesText }),
             },
-          },
-          controller.signal,
-        );
-        if (!controller.signal.aborted) setReviewImagePreview(imageBase64);
-      } catch {
-        if (!controller.signal.aborted) setReviewImagePreview('');
-      } finally {
-        // Always release the loading flag — a gated reset can leave the
-        // spinner stuck when the request is aborted mid-flight.
-        setReviewImagePreviewLoading(false);
-      }
-    }, 250);
+          }
+        : null,
+    [
+      active,
+      reviewImagePreviewFileId,
+      reviewCurrentPage,
+      reviewImagePreviewBoxesJson,
+      imageRedactionMethod,
+      imageRedactionStrength,
+      bidMode,
+      bidKeepNamesText,
+    ],
+  );
+  const [result, setResult] = useState<{ request: typeof request; image: string }>();
 
+  if (!request && result) setResult(undefined);
+
+  useEffect(() => {
+    if (!request) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      const { boxesJson, ...body } = request;
+      const image = await batchPreviewImage(
+        { ...body, bounding_boxes: JSON.parse(boxesJson) },
+        controller.signal,
+      ).catch(() => '');
+      if (!controller.signal.aborted) setResult({ request, image });
+    }, 250);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [
-    step,
-    reviewImagePreviewFileId,
-    reviewImagePreviewBoxesJson,
-    reviewCurrentPage,
-    reviewLoading,
-    cfg.imageRedactionMethod,
-    cfg.imageRedactionStrength,
-    cfg.bidMode,
-    cfg.bidKeepNamesText,
-    isPreviewMode,
-    setReviewImagePreview,
-  ]);
+  }, [request]);
 
-  return { reviewImagePreviewLoading };
+  return {
+    reviewImagePreviewLoading: !!request && result?.request !== request,
+    reviewMaskedImage: result?.request === request ? result.image : '',
+  };
 }

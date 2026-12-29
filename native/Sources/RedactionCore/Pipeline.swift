@@ -29,11 +29,11 @@ public final class BatchRunner: @unchecked Sendable {
     public func run(job: BatchJob, retryFailed: Bool = false, processor: @escaping Processor) async -> BatchJob {
         var current = job
         current.cancelled = false
-        lock.lock(); cancelled = false; lock.unlock()
+        lock.withLock { cancelled = false }
         store.upsert(current)
         // Honour a cancel flag set by another actor (App/CLI) between checkpoints.
         func storeCancelled() -> Bool {
-            if isCancelled { return true }
+            if Task.isCancelled || isCancelled { return true }
             return store.job(current.id)?.cancelled ?? false
         }
         let pending = current.items.enumerated().filter { _, item in
@@ -53,8 +53,10 @@ public final class BatchRunner: @unchecked Sendable {
             store.upsert(current)
             let updated = await processor(item)
             current.items[idx] = updated
+            current.cancelled = storeCancelled()
             current.updatedAt = Date().timeIntervalSince1970
             store.upsert(current)
+            if current.cancelled { return current }
         }
         return current
     }

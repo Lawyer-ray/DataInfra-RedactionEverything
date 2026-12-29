@@ -186,8 +186,10 @@ public final class TypeRegistry: @unchecked Sendable {
     }
 
     private static func loadEntries() -> [String: TypeRegistryEntry] {
-        // SwiftPM bundles resources in Bundle.module
-        guard let url = Bundle.module.url(forResource: "type_registry", withExtension: "json"),
+        // SwiftPM's generated Bundle.module looks beside the executable or in
+        // the build tree. A relocated .app stores resources under Contents.
+        let packaged = Bundle.main.url(forResource: "type_registry", withExtension: "json")
+        guard let url = packaged ?? Bundle.module.url(forResource: "type_registry", withExtension: "json"),
               let data = try? Data(contentsOf: url) else {
             return [:]
         }

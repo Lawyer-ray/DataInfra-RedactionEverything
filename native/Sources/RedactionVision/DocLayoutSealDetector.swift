@@ -14,6 +14,7 @@ public final class DocLayoutSealDetector {
         public let confidence: Double
     }
 
+    private let runLock = NSLock()
     let session: OpaquePointer
     let sealLabelID: Int
     let threshold: Double
@@ -36,21 +37,7 @@ public final class DocLayoutSealDetector {
     /// RGBA8888 top-left origin pixels (width×height×4, R,G,B,A) → resize 800×800 bicubic.
     static func preprocess(pixels: [UInt8], width: Int, height: Int) -> [Float] {
         let size = inputSize
-        // Resize via CoreGraphics with high interpolation (bicubic).
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        let srcBitmap = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
-        let provider = CGDataProvider(data: Data(pixels) as CFData)!
-        let srcImage = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-                               bytesPerRow: width * 4, space: cs, bitmapInfo: CGBitmapInfo(rawValue: srcBitmap),
-                               provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
-        var dst = [UInt8](repeating: 0, count: size * size * 4)
-        dst.withUnsafeMutableBytes { buf in
-            let ctx = CGContext(data: buf.baseAddress, width: size, height: size, bitsPerComponent: 8,
-                                bytesPerRow: size * 4, space: cs,
-                                bitmapInfo: CGBitmapInfo(rawValue: srcBitmap))!
-            ctx.interpolationQuality = .high
-            ctx.draw(srcImage, in: CGRect(x: 0, y: 0, width: size, height: size))
-        }
+        let dst = VisionImage.resizeRGBA(pixels, width: width, height: height, tw: size, th: size)
         // NCHW float32 /255
         var out = [Float](repeating: 0, count: 3 * size * size)
         let plane = size * size
@@ -66,6 +53,19 @@ public final class DocLayoutSealDetector {
     }
 
     public func detectSeals(pixels: [UInt8], width: Int, height: Int) throws -> [Detection] {
+        guard width > 0, height > 0, pixels.count / 4 / width >= height, (0..<25).contains(sealLabelID) else {
+            throw CoreMLVisionError.inference("Invalid DocLayout image dimensions or seal label")
+        }
+        // ORT retains its high-water allocation. Serialize the session, including
+        // preprocessing, while OCR and other detectors continue on other pages.
+        return try runLock.withLock {
+            try autoreleasepool {
+                try run(pixels: pixels, width: width, height: height)
+            }
+        }
+    }
+
+    private func run(pixels: [UInt8], width: Int, height: Int) throws -> [Detection] {
         let input = Self.preprocess(pixels: pixels, width: width, height: height)
         let shape: [Int64] = [1, 3, Int64(Self.inputSize), Int64(Self.inputSize)]
         let logitsCap = 300 * 25, boxesCap = 300 * 4
@@ -89,6 +89,9 @@ public final class DocLayoutSealDetector {
         if rc != 0 {
             throw NSError(domain: "DocLayoutSealDetector", code: 2,
                           userInfo: [NSLocalizedDescriptionKey: String(cString: err)])
+        }
+        guard len0 > 0, len0 % 25 == 0, len1 == len0 / 25 * 4 else {
+            throw CoreMLVisionError.inference("Unexpected DocLayout output shape")
         }
         let numQueries = len0 / 25
         var results: [Detection] = []

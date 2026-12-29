@@ -5,8 +5,8 @@ import { ImagePlus, Trash2 } from 'lucide-react';
 
 import { useT } from '@/i18n';
 
-import { toPixel, type ResizeHandle } from './bbox-utils';
-import { useImageViewport, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './hooks/useImageViewport';
+import type { ResizeHandle } from './bbox-utils';
+import { useImageViewport, ZOOM_STEP } from './hooks/useImageViewport';
 import { useBBoxInteraction } from './hooks/useBBoxInteraction';
 
 export interface BoundingBox {
@@ -62,8 +62,6 @@ interface BBoxOverlayBoxProps {
   isSelected: boolean;
   drawMode: boolean;
   readOnly: boolean;
-  percentCoords: boolean;
-  displaySize: { width: number; height: number };
   t: ReturnType<typeof useT>;
   handleBoxMouseDown: (e: React.MouseEvent, boxId: string, handle?: ResizeHandle) => void;
   handleBoxTouchStart: (e: React.TouchEvent, boxId: string, handle?: ResizeHandle) => void;
@@ -76,8 +74,6 @@ function BBoxOverlayBoxInner({
   isSelected,
   drawMode,
   readOnly,
-  percentCoords,
-  displaySize,
   t,
   handleBoxMouseDown,
   handleBoxTouchStart,
@@ -93,33 +89,19 @@ function BBoxOverlayBoxInner({
           : 'border-[var(--selection-semantic-border)] bg-[var(--selection-semantic-soft)] text-[var(--selection-semantic-text)]',
     [box.source],
   );
-  const posStyle: React.CSSProperties = useMemo(
-    () =>
-      percentCoords
-        ? {
-            left: `${box.x * 100}%`,
-            top: `${box.y * 100}%`,
-            width: `${box.width * 100}%`,
-            height: `${box.height * 100}%`,
-          }
-        : {
-            left: toPixel(box.x, 'x', displaySize),
-            top: toPixel(box.y, 'y', displaySize),
-            width: toPixel(box.width, 'x', displaySize),
-            height: toPixel(box.height, 'y', displaySize),
-          },
-    [box.height, box.width, box.x, box.y, displaySize, percentCoords],
-  );
   const boxStyle = useMemo<React.CSSProperties>(
     () => ({
-      ...posStyle,
+      left: `${box.x * 100}%`,
+      top: `${box.y * 100}%`,
+      width: `${box.width * 100}%`,
+      height: `${box.height * 100}%`,
       border: `1px solid ${stroke}`,
       backgroundColor: box.selected ? 'rgba(148, 163, 184, 0.06)' : 'transparent',
       boxShadow: isSelected ? `0 0 0 1px ${BOX_STROKE_SELECTED}` : 'none',
       cursor: readOnly ? 'default' : 'move',
       pointerEvents: 'auto',
     }),
-    [box.selected, isSelected, posStyle, readOnly, stroke],
+    [box.x, box.y, box.width, box.height, box.selected, isSelected, readOnly, stroke],
   );
   const labelText = useMemo(
     () =>
@@ -195,9 +177,6 @@ const BBoxOverlayBox = memo(BBoxOverlayBoxInner, (prev, next) => {
     prev.isSelected === next.isSelected &&
     prev.drawMode === next.drawMode &&
     prev.readOnly === next.readOnly &&
-    prev.percentCoords === next.percentCoords &&
-    prev.displaySize.width === next.displaySize.width &&
-    prev.displaySize.height === next.displaySize.height &&
     prev.t === next.t &&
     prev.handleBoxMouseDown === next.handleBoxMouseDown &&
     prev.handleBoxTouchStart === next.handleBoxTouchStart &&
@@ -229,17 +208,16 @@ function ImageBBoxEditor({
 }: ImageBBoxEditorProps) {
   // --- hooks ----------------------------------------------------------------
   const t = useT();
-  const viewport = useImageViewport(imageSrc, readOnly);
+  const viewport = useImageViewport(readOnly);
   const {
-    containerRef,
     viewportRef,
     imageRef,
-    naturalSize,
     displaySize,
     displayW,
     displayH,
     zoom,
-    setZoom,
+    zoomTo,
+    zoomBy,
     handleImageLoad,
   } = viewport;
 
@@ -255,14 +233,9 @@ function ImageBBoxEditor({
     selectedBoxId,
     drawMode,
     setDrawMode,
-    isDragging,
-    isResizing,
-    isDrawing,
     drawingBox,
     handleMouseDown,
     handleBoxMouseDown,
-    handleMouseMove,
-    handleMouseUp,
     handleTouchStart,
     handleBoxTouchStart,
     handleDelete,
@@ -492,8 +465,10 @@ function ImageBBoxEditor({
   );
 
   // --- box rendering --------------------------------------------------------
-  const renderBoxes = useCallback(
-    (percentCoords: boolean) =>
+  // Percentages follow the same CSS box as the image at any Retina scale.
+  // A pinch only needs to resize the parent, not reconcile every annotation.
+  const renderedBoxes = useMemo(
+    () =>
       boxes.map((box) => {
         const config = typeConfigById.get(box.type) ?? getTypeConfig(box.type);
         const isSelected = box.id === selectedBoxId;
@@ -505,8 +480,6 @@ function ImageBBoxEditor({
             isSelected={isSelected}
             drawMode={drawMode}
             readOnly={readOnly}
-            percentCoords={percentCoords}
-            displaySize={displaySize}
             t={t}
             handleBoxMouseDown={handleBoxMouseDownEvent}
             handleBoxTouchStart={handleBoxTouchStartEvent}
@@ -516,7 +489,6 @@ function ImageBBoxEditor({
       }),
     [
       boxes,
-      displaySize,
       drawMode,
       getTypeConfig,
       handleBoxMouseDownEvent,
@@ -594,14 +566,14 @@ function ImageBBoxEditor({
               {t('editor.zoom')} {Math.round(zoom * 100)}%
             </span>
             <button
-              onClick={() => setZoom((z) => Math.max(ZOOM_MIN, +(z - ZOOM_STEP).toFixed(2)))}
+              onClick={() => zoomBy(-ZOOM_STEP)}
               className="rounded-lg border border-input bg-[var(--surface-control)] px-2 py-1 text-xs text-muted-foreground shadow-[var(--shadow-sm)] hover:bg-accent hover:text-foreground"
               aria-label={t('editor.zoomOut')}
             >
               -
             </button>
             <button
-              onClick={() => setZoom((z) => Math.min(ZOOM_MAX, +(z + ZOOM_STEP).toFixed(2)))}
+              onClick={() => zoomBy(ZOOM_STEP)}
               className="rounded-lg border border-input bg-[var(--surface-control)] px-2 py-1 text-xs text-muted-foreground shadow-[var(--shadow-sm)] hover:bg-accent hover:text-foreground"
               aria-label={t('editor.zoomIn')}
             >
@@ -609,7 +581,7 @@ function ImageBBoxEditor({
             </button>
             <button
               type="button"
-              onClick={() => setZoom(1)}
+              onClick={() => zoomTo(1)}
               className="rounded-lg border border-input bg-[var(--surface-control)] px-2 py-1 text-xs text-muted-foreground shadow-[var(--shadow-sm)] hover:bg-accent hover:text-foreground"
               aria-label={t('editor.zoomFit')}
               title={t('editor.zoomFit')}
@@ -625,103 +597,82 @@ function ImageBBoxEditor({
       )}
 
       {/* Image viewport */}
-      <div
-        ref={viewportRef}
-        className={`relative flex-1 w-full min-h-0 ${readOnly ? 'overflow-hidden' : 'overflow-auto'} flex items-center justify-center bg-[var(--surface-canvas)] ${
-          viewportTopSlot ? 'pt-11' : ''
-        } ${viewportBottomSlot ? 'pb-14' : ''}`}
-      >
+      <div className="relative flex min-h-0 flex-1 flex-col bg-[var(--surface-canvas)]">
         {viewportTopSlot && (
-          <div className="pointer-events-none absolute left-1.5 right-1.5 top-1 z-30 max-w-[calc(100%-0.75rem)]">
+          <div className="pointer-events-none z-30 shrink-0 px-1.5 py-1">
             <div className="pointer-events-auto flex flex-wrap items-center gap-1">
               {viewportTopSlot}
             </div>
           </div>
         )}
         {viewportBottomSlot && (
-          <div className="pointer-events-none absolute left-1.5 right-1.5 bottom-2 z-30 flex flex-wrap items-center justify-center gap-2">
+          <div className="pointer-events-none order-last z-30 flex shrink-0 flex-wrap items-center justify-center gap-2 py-2">
             <div className="pointer-events-auto">{viewportBottomSlot}</div>
           </div>
         )}
-        {readOnly ? (
-          <div
-            role="img"
-            aria-label="Image redaction preview (read-only)"
-            className="relative shrink-0 leading-none"
-            style={
-              naturalSize.width > 0 && naturalSize.height > 0
-                ? (() => {
-                    const vw = viewportRef.current?.clientWidth || 800;
-                    const vh = viewportRef.current?.clientHeight || 600;
-                    const scale = Math.min(vw / naturalSize.width, vh / naturalSize.height, 1);
-                    return { width: naturalSize.width * scale, height: naturalSize.height * scale };
-                  })()
-                : undefined
-            }
-          >
-            <img
-              ref={imageRef}
-              src={imageSrc}
-              alt=""
-              className="block w-full h-full select-none"
-              onLoad={handleImageLoad}
-              draggable={false}
-            />
-            <div className="pointer-events-none absolute inset-0 z-[1]">{renderBoxes(true)}</div>
-          </div>
-        ) : (
-          <div
-            ref={containerRef}
-            role="application"
-            aria-label={t('editor.canvasLabel')}
-            aria-roledescription="bounding box editor"
-            tabIndex={0}
-            className={`relative inline-block shrink-0 ${drawMode ? 'cursor-crosshair' : 'cursor-default'}`}
-            style={{
-              width: displayW > 0 ? displayW : undefined,
-              height: displayH > 0 ? displayH : undefined,
-              touchAction: 'none',
-            }}
-            onKeyDown={handleKeyDown}
-            onMouseDown={handleMouseDown}
-            onMouseMove={handleMouseMove}
-            onMouseUp={handleMouseUp}
-            onTouchStart={handleTouchStart}
-            onTouchEnd={() => handleMouseUp()}
-            onMouseLeave={() => {
-              if (!isDragging && !isResizing && !isDrawing) handleMouseUp();
-            }}
-          >
-            <img
-              ref={imageRef}
-              src={imageSrc}
-              alt="edit"
-              className="select-none block max-w-none"
-              width={displayW > 0 ? Math.round(displayW) : undefined}
-              height={displayH > 0 ? Math.round(displayH) : undefined}
-              style={{
-                width: displayW > 0 ? displayW : undefined,
-                height: displayH > 0 ? displayH : undefined,
-              }}
-              onLoad={handleImageLoad}
-              draggable={false}
-            />
-
-            {renderBoxes(false)}
-
-            {drawingBox && drawingBox.width > 5 && drawingBox.height > 5 && (
+        <div
+          ref={viewportRef}
+          className={`flex min-h-0 flex-1 ${readOnly ? 'overflow-hidden' : 'overflow-auto'}`}
+        >
+          {imageSrc &&
+            (readOnly ? (
               <div
-                className="pointer-events-none absolute border border-dashed border-[var(--selection-regex-border)] bg-[var(--selection-regex-soft)]"
+                role="img"
+                aria-label="Image redaction preview (read-only)"
+                className="relative m-auto shrink-0 leading-none"
+                style={displaySize}
+              >
+                <img
+                  ref={imageRef}
+                  src={imageSrc}
+                  alt=""
+                  className="block h-full w-full select-none"
+                  onLoad={handleImageLoad}
+                  draggable={false}
+                />
+                <div className="pointer-events-none absolute inset-0 z-[1]">{renderedBoxes}</div>
+              </div>
+            ) : (
+              <div
+                role="application"
+                aria-label={t('editor.canvasLabel')}
+                aria-roledescription="bounding box editor"
+                tabIndex={0}
+                className={`relative m-auto shrink-0 ${drawMode ? 'cursor-crosshair' : 'cursor-default'}`}
                 style={{
-                  left: drawingBox.left,
-                  top: drawingBox.top,
-                  width: drawingBox.width,
-                  height: drawingBox.height,
+                  width: displayW,
+                  height: displayH,
+                  touchAction: 'none',
                 }}
-              />
-            )}
-          </div>
-        )}
+                onKeyDown={handleKeyDown}
+                onMouseDown={handleMouseDown}
+                onTouchStart={handleTouchStart}
+              >
+                <img
+                  ref={imageRef}
+                  src={imageSrc}
+                  alt="edit"
+                  className="block h-full w-full select-none"
+                  onLoad={handleImageLoad}
+                  draggable={false}
+                />
+
+                {renderedBoxes}
+
+                {drawingBox && drawingBox.width > 5 && drawingBox.height > 5 && (
+                  <div
+                    className="pointer-events-none absolute border border-dashed border-[var(--selection-regex-border)] bg-[var(--selection-regex-soft)]"
+                    style={{
+                      left: drawingBox.left,
+                      top: drawingBox.top,
+                      width: drawingBox.width,
+                      height: drawingBox.height,
+                    }}
+                  />
+                )}
+              </div>
+            ))}
+        </div>
       </div>
       {/* Visually-hidden live region for screen reader announcements */}
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
@@ -731,4 +682,8 @@ function ImageBBoxEditor({
   );
 }
 
-export default memo(ImageBBoxEditor);
+// A page change must discard the old bitmap, selection and unfinished drag
+// together. In particular, never draw the new page's boxes on the previous one.
+export default memo(function PageEditor(props: ImageBBoxEditorProps) {
+  return <ImageBBoxEditor key={props.imageSrc} {...props} />;
+});

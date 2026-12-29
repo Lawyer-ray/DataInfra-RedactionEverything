@@ -185,7 +185,7 @@ struct SettingsPageView: View {
 
     private var modelsTab: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(L.t("大模型权重不随 App 分发，首次运行或更换目录时可在此下载/指定。下载走 hf-mirror.com / huggingface.co，完成后按 SHA-256 校验。"))
+            Text(L.t("可在此选择模型目录。缺少的模型可从 hf-mirror.com 或 huggingface.co 下载，完成后按 SHA-256 校验。"))
                 .font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground)
 
             // storage dir card
@@ -227,7 +227,7 @@ struct SettingsPageView: View {
             .background(DS.card).clipShape(RoundedRectangle(cornerRadius: DS.radiusXl))
             .overlay(RoundedRectangle(cornerRadius: DS.radiusXl).strokeBorder(DS.border, lineWidth: 1))
 
-            Text(L.t("说明：文字识别（Apple Vision）与 3 个视觉模型（方向/签名/YOLOWorld）已内嵌在 App 中，无需下载。PP-DocLayoutV3 用于公章布局检测，缺失时自动降级为轮廓红章检测。"))
+            Text(L.t("文字识别使用 Apple Vision。方向和签名检测按需加载本地 Core ML 模型。缺少 PP-DocLayoutV3 时仅检测红章轮廓。"))
                 .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
         }
     }

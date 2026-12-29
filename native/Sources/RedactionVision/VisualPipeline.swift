@@ -1,3 +1,4 @@
+import Accelerate
 import CoreGraphics
 import Foundation
 import RedactionCore
@@ -31,10 +32,11 @@ public final class VisualPipeline: @unchecked Sendable {
     public let config: Config
     private let orientation: DocOrientationClassifier?
     private let signature: YOLOGate?
-    private let yoloworld: YOLOGate?
+    public var hasSignatureModel: Bool { signature != nil }
     private let docLayout: DocLayoutSealDetector?
-    private var promptToCategories: [String: [String]] = [:]
-    private static let promptsPath: String? = nil
+    private let yoloLock = NSLock()
+    private var loadYOLO: (() -> YOLOGate?)?
+    private var yoloworld: YOLOGate?
 
     public init(config: Config = Config(),
                 orientationModel: String?,
@@ -43,19 +45,35 @@ public final class VisualPipeline: @unchecked Sendable {
                 yoloworldPrompts: String?,
                 docLayoutModel: String?) {
         self.config = config
-        self.orientation = orientationModel.flatMap { try? DocOrientationClassifier(modelPath: $0) }
-        self.signature = signatureModel.flatMap { try? makeSignatureDetector(modelPath: $0) }
-        if let yoloPath = yoloworldModel, let promptsPath = yoloworldPrompts {
-            self.yoloworld = try? makeYOLOWorldDetector(modelPath: yoloPath, promptsPath: promptsPath)
+        if config.enableOrientation, let path = orientationModel {
+            orientation = try? DocOrientationClassifier(modelPath: path)
         } else {
-            self.yoloworld = nil
+            orientation = nil
         }
-        self.docLayout = docLayoutModel.flatMap { try? DocLayoutSealDetector(modelPath: $0) }
-        // prompt → category mapping (from _ZH_OR_SLUG_TO_PROMPTS in mac_visual_server.py)
-        if let promptsPath = yoloworldPrompts,
-           let data = try? Data(contentsOf: URL(fileURLWithPath: promptsPath)),
-           let prompts = try? JSONDecoder().decode([String].self, from: data) {
-            for p in prompts { promptToCategories[p] = [Self.categoryFromPrompt(p)] }
+        if config.enableSignature, let path = signatureModel {
+            signature = try? makeSignatureDetector(modelPath: path)
+        } else {
+            signature = nil
+        }
+        if config.enableDocLayout, let path = docLayoutModel {
+            docLayout = try? DocLayoutSealDetector(modelPath: path, threshold: config.doclayoutThreshold)
+        } else {
+            docLayout = nil
+        }
+        if config.enableYOLOWorld, let path = yoloworldModel, let prompts = yoloworldPrompts {
+            loadYOLO = { try? makeYOLOWorldDetector(modelPath: path, promptsPath: prompts) }
+        }
+    }
+
+    // The default seal + signature workflow never needs the 40-prompt model.
+    // Serialize first use across pages, including a failed load.
+    private func worldDetector() -> YOLOGate? {
+        yoloLock.withLock {
+            if let loadYOLO {
+                yoloworld = loadYOLO()
+                self.loadYOLO = nil
+            }
+            return yoloworld
         }
     }
 
@@ -92,30 +110,34 @@ public final class VisualPipeline: @unchecked Sendable {
     public func detect(pixels: [UInt8], width: Int, height: Int,
                        categories requested: [String]? = nil,
                        conf: Double? = nil) -> [VisionBox] {
+        guard width > 0, height > 0, pixels.count / 4 / width >= height,
+              requested?.isEmpty != true else { return [] }
+        let requestedSet = requested.map { Set($0.map(Self.normalizeSlug)) }
+        func wants(_ slug: String) -> Bool { requestedSet?.contains(slug) ?? true }
+
         var px = pixels, w = width, h = height
+        var rotation = 0
         // 1. orientation auto-rotate (PP-LCNet)
-        if config.enableOrientation, let o = orientation,
-           let r = try? o.predict(pixels: px, width: w, height: h), r.angle != 0 {
-            let rotated = Self.rotateRGBA(px, width: w, height: h, ccwDegrees: r.angle)
+        if let orientation, let r = try? orientation.predict(pixels: px, width: w, height: h),
+           r.angle != 0, let rotated = Self.rotateRGBA(px, width: w, height: h, ccwDegrees: r.angle) {
+            rotation = r.angle
             px = rotated.pixels; w = rotated.width; h = rotated.height
         }
-        let cg = Self.cgImageFromRGBA(px, width: w, height: h)
-        let requestedSet: Set<String>? = requested.map { Set($0.map { Self.normalizeSlug($0) }) }
-        func wants(_ slug: String) -> Bool { requestedSet == nil || requestedSet!.contains(Self.normalizeSlug(slug)) }
 
         var out: [VisionBox] = []
 
-        // 2. Apple Vision detectors
-        if let cg {
-            if config.enableFace && wants("face") { out += AppleVisionDetectors.faces(cgImage: cg) }
-            if config.enableBarcode {
-                let bars = AppleVisionDetectors.barcodes(cgImage: cg)
-                for b in bars where wants(b.category) { out.append(b) }
+        // 2. Avoid a full-page copy and Vision pass for seal/signature-only requests.
+        let needsFaces = config.enableFace && wants("face")
+        let needsCodes = config.enableBarcode && (wants("qr_code") || wants("barcode"))
+        if needsFaces || needsCodes, let cg = Self.cgImageFromRGBA(px, width: w, height: h) {
+            if needsFaces { out += AppleVisionDetectors.faces(cgImage: cg) }
+            if needsCodes {
+                out += AppleVisionDetectors.barcodes(cgImage: cg).filter { wants($0.category) }
             }
         }
 
         // 3. signature YOLO11n (+ ink gate)
-        if config.enableSignature, wants("signature"), let s = signature {
+        if wants("signature"), let s = signature {
             let sigConf = conf.map { max(0.05, min(0.95, $0)) } ?? config.signatureConf
             let boxes = (try? s.detect(pixels: px, width: w, height: h, conf: sigConf)) ?? []
             for b in boxes where signatureHasInk(px, w, h, b) { out.append(b) }
@@ -123,21 +145,23 @@ public final class VisualPipeline: @unchecked Sendable {
 
         // 4. PP-DocLayoutV3 (seal) + red-seal contour heuristic
         if wants("official_seal") {
-            if config.enableDocLayout, let dl = docLayout,
-               let dets = try? dl.detectSeals(pixels: px, width: w, height: h) {
-                for d in dets where plausibleSeal(d.x, d.y, d.width, d.height, w, h) {
-                    out.append(VisionBox(x: d.x, y: d.y, width: d.width, height: d.height,
-                                         confidence: d.confidence, category: "official_seal"))
+            var layoutSucceeded = false
+            if let docLayout, let dets = try? docLayout.detectSeals(pixels: px, width: w, height: h) {
+                layoutSucceeded = true
+                for d in dets where Self.plausibleSeal(d.x, d.y, d.width, d.height, w, h) {
+                    let seal = VisionBox(x: d.x, y: d.y, width: d.width, height: d.height,
+                                         confidence: d.confidence, category: "official_seal")
+                    out.append(RedSealDetector.enclosingInk(seal, pixels: px, width: w, height: h))
                 }
             }
             if config.enableRedSeal {
                 // OpenCV-style red contours: only supplement edge-binding seals when DocLayout is active
                 let reds = RedSealDetector.detect(pixels: px, width: w, height: h,
-                                                  edgeStripsOnly: docLayout != nil)
+                                                  edgeStripsOnly: layoutSucceeded)
                 for r in reds {
-                    if docLayout != nil {
+                    if layoutSucceeded {
                         if Self.isEdgeBindingSeal(r, w, h) { out.append(r) }
-                    } else if plausibleSeal(r.x, r.y, r.width, r.height, w, h) {
+                    } else if Self.plausibleSeal(r.x, r.y, r.width, r.height, w, h) {
                         out.append(r)
                     }
                 }
@@ -148,25 +172,24 @@ public final class VisualPipeline: @unchecked Sendable {
         // already owned by a dedicated detector (seal→DocLayout/red-seal, signature→YOLO11n,
         // face/barcode→Apple Vision). Mirrors oracle: YOLOWorld only runs when the
         // detected prompts map to any requested category not covered above.
-        let yoloOwned: Set<String> = ["official_seal", "signature", "face", "qr_code", "barcode"]
-        let needsYolo: Bool = {
-            guard let set = requestedSet else { return config.enableYOLOWorld }
-            if set.isEmpty { return false }
-            return !set.isSubset(of: yoloOwned)
-        }()
-        if config.enableYOLOWorld, needsYolo, let yolo = yoloworld {
+        let dedicated: Set<String> = ["official_seal", "signature", "face", "qr_code", "barcode"]
+        if requestedSet?.isSubset(of: dedicated) != true, let yolo = worldDetector() {
             let effConf = max(0.08, min(0.35, conf ?? config.yoloworldConf))
             let boxes = (try? yolo.detect(pixels: px, width: w, height: h, conf: effConf)) ?? []
             for b in boxes {
-                guard wants(b.category) else { continue }
-                if b.category == "official_seal" && !plausibleSeal(b.x, b.y, b.width, b.height, w, h) { continue }
-                out.append(b)
+                // The compiled NMS model returns prompt strings, not application slugs.
+                let slug = Self.categoryFromPrompt(b.category)
+                guard wants(slug) else { continue }
+                if slug == "official_seal" && !Self.plausibleSeal(b.x, b.y, b.width, b.height, w, h) { continue }
+                out.append(VisionBox(x: b.x, y: b.y, width: b.width, height: b.height,
+                                     confidence: b.confidence, category: slug))
             }
         }
 
         // 6. Post-filters: signature/fingerprint inside seal absorbed; per-type IoU dedupe
         out = Self.absorbSignaturesInSeals(out)
         out = Self.dedupePerType(out)
+        if rotation != 0 { out = out.map { Self.originalBox($0, ccwDegrees: rotation) } }
         return out.sorted { ($0.category, $0.y, $0.x) < ($1.category, $1.y, $1.x) }
     }
 
@@ -185,30 +208,39 @@ public final class VisualPipeline: @unchecked Sendable {
                        decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 
-    /// Rotate RGBA by `ccwDegrees` (90/180/270) — raw pixel rotation.
-    static func rotateRGBA(_ pixels: [UInt8], width: Int, height: Int, ccwDegrees: Int) -> (pixels: [UInt8], width: Int, height: Int) {
-        let deg = ((ccwDegrees % 360) + 360) % 360
-        if deg == 0 { return (pixels, width, height) }
-        if deg == 180 {
-            var out = [UInt8](repeating: 0, count: pixels.count)
-            for y in 0..<height { for x in 0..<width {
-                let s = (y * width + x) * 4, d = ((height - 1 - y) * width + (width - 1 - x)) * 4
-                out[d..<(d + 4)] = pixels[s..<(s + 4)]
-            } }
-            return (out, width, height)
+    /// Undo the classifier rotation after filtering. Review and export use the input page.
+    static func originalBox(_ box: VisionBox, ccwDegrees: Int) -> VisionBox {
+        let rightMargin = max(0, 1 - (box.x + box.width))
+        let bottomMargin = max(0, 1 - (box.y + box.height))
+        let x, y, width, height: Double
+        switch ccwDegrees {
+        case 90: (x, y, width, height) = (bottomMargin, box.x, box.height, box.width)
+        case 180: (x, y, width, height) = (rightMargin, bottomMargin, box.width, box.height)
+        case 270: (x, y, width, height) = (box.y, rightMargin, box.height, box.width)
+        default: return box
         }
-        let (nw, nh) = (height, width)
-        var out = [UInt8](repeating: 0, count: pixels.count)
-        for y in 0..<height { for x in 0..<width {
-            let s = (y * width + x) * 4
-            // CCW 90: (x, y) → (y, width-1-x) in new (height × width) canvas
-            let nx: Int, ny: Int
-            if deg == 90 { nx = y; ny = width - 1 - x }
-            else { nx = height - 1 - y; ny = x }  // 270 CCW = 90 CW
-            let d = (ny * nw + nx) * 4
-            out[d..<(d + 4)] = pixels[s..<(s + 4)]
-        } }
-        return (out, nw, nh)
+        return VisionBox(x: x, y: y, width: width, height: height,
+                         confidence: box.confidence, category: box.category)
+    }
+
+    /// vImage rotates complete four-channel pixels without changing channel order.
+    static func rotateRGBA(_ pixels: [UInt8], width: Int, height: Int,
+                           ccwDegrees: Int) -> (pixels: [UInt8], width: Int, height: Int)? {
+        guard [90, 180, 270].contains(ccwDegrees) else { return nil }
+        let w = ccwDegrees == 180 ? width : height
+        let h = ccwDegrees == 180 ? height : width
+        var output = [UInt8](repeating: 0, count: w * h * 4)
+        let status = pixels.withUnsafeBytes { source in
+            output.withUnsafeMutableBytes { destination in
+                var src = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: source.baseAddress),
+                                        height: UInt(height), width: UInt(width), rowBytes: width * 4)
+                var dst = vImage_Buffer(data: destination.baseAddress,
+                                        height: UInt(h), width: UInt(w), rowBytes: w * 4)
+                return vImageRotate90_ARGB8888(&src, &dst, UInt8(ccwDegrees / 90), [0, 0, 0, 0], 0)
+            }
+        }
+        guard status == kvImageNoError else { return nil }
+        return (output, w, h)
     }
 
     /// `_signature_box_has_ink`: reject blank boxes: gray median − 35 threshold, min ink ratio 2%.
@@ -252,9 +284,6 @@ public final class VisualPipeline: @unchecked Sendable {
         let aspect = boxAspect(b, w, h)
         if aspect >= 0.60 && aspect <= 1.50 { return true }
         return isEdgeBindingSeal(b, w, h)
-    }
-    func plausibleSeal(_ x: Double, _ y: Double, _ width: Double, _ height: Double, _ w: Int, _ h: Int) -> Bool {
-        Self.plausibleSeal(x, y, width, height, w, h)
     }
 
     /// `_absorb_signatures_in_seals`: a signature/fingerprint centered inside a seal → expand seal, drop inner.

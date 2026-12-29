@@ -1,6 +1,6 @@
 // Copyright 2026 DataInfra-RedactionEverything Contributors
 
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useEffectEvent, useCallback } from 'react';
 import { t } from '@/i18n';
 import type { BoundingBox } from '../ImageBBoxEditor';
 import {
@@ -26,14 +26,9 @@ export interface UseBBoxInteractionReturn {
   setSelectedBoxId: React.Dispatch<React.SetStateAction<string | null>>;
   drawMode: boolean;
   setDrawMode: React.Dispatch<React.SetStateAction<boolean>>;
-  isDragging: boolean;
-  isResizing: boolean;
-  isDrawing: boolean;
   drawingBox: { left: number; top: number; width: number; height: number } | null;
   handleMouseDown: (e: React.MouseEvent) => void;
   handleBoxMouseDown: (e: React.MouseEvent, boxId: string, handle?: ResizeHandle) => void;
-  handleMouseMove: (e: React.MouseEvent | MouseEvent) => void;
-  handleMouseUp: () => void;
   handleTouchStart: (e: React.TouchEvent) => void;
   handleBoxTouchStart: (e: React.TouchEvent, boxId: string, handle?: ResizeHandle) => void;
   handleDelete: () => void;
@@ -167,12 +162,11 @@ export function useBBoxInteraction(opts: UseBBoxInteractionOptions): UseBBoxInte
     ],
   );
 
-  const handleMouseMove = useCallback(
-    (e: React.MouseEvent | MouseEvent) => applyPointerMove(getPos(e.clientX, e.clientY)),
-    [applyPointerMove, getPos],
+  const handleMove = useEffectEvent(({ clientX, clientY }: MouseEvent | Touch) =>
+    applyPointerMove(getPos(clientX, clientY)),
   );
 
-  const handleMouseUp = useCallback(() => {
+  const handleMouseUp = useEffectEvent(() => {
     if (readOnly) return;
     if (isDrawing) {
       const x1 = norm(Math.min(drawStart.x, drawCurrent.x), 'x');
@@ -206,18 +200,7 @@ export function useBBoxInteraction(opts: UseBBoxInteractionOptions): UseBBoxInte
     setIsResizing(false);
     setResizeHandle(null);
     editStartBoxesRef.current = null;
-  }, [
-    readOnly,
-    isDrawing,
-    isDragging,
-    isResizing,
-    drawStart,
-    drawCurrent,
-    boxes,
-    norm,
-    onBoxesChange,
-    onBoxesCommit,
-  ]);
+  });
 
   // Touch handlers
   const handleTouchStart = useCallback(
@@ -246,21 +229,14 @@ export function useBBoxInteraction(opts: UseBBoxInteractionOptions): UseBBoxInte
     [readOnly, beginBoxInteraction],
   );
 
-  const handleTouchMove = useCallback(
-    (e: TouchEvent | React.TouchEvent) => {
-      const t = 'touches' in e ? e.touches[0] : (e as React.TouchEvent).touches[0];
-      if (t) applyPointerMove(getPos(t.clientX, t.clientY));
-    },
-    [applyPointerMove, getPos],
-  );
-
-  // Global listeners: track pointer outside the image area during active gestures
+  // One listener per gesture, including moves outside the image. Registering
+  // the same move on the canvas too doubles edits and forces layout on hover.
   useEffect(() => {
     if (readOnly || (!isDragging && !isResizing && !isDrawing)) return;
-    const onMove = (e: MouseEvent) => handleMouseMove(e);
+    const onMove = (e: MouseEvent) => handleMove(e);
     const onTouchMove = (e: TouchEvent) => {
       e.preventDefault();
-      handleTouchMove(e);
+      if (e.touches[0]) handleMove(e.touches[0]);
     };
     const onUp = () => handleMouseUp();
     document.addEventListener('mousemove', onMove);
@@ -275,15 +251,7 @@ export function useBBoxInteraction(opts: UseBBoxInteractionOptions): UseBBoxInte
       document.removeEventListener('touchend', onUp);
       document.removeEventListener('touchcancel', onUp);
     };
-  }, [
-    readOnly,
-    isDragging,
-    isResizing,
-    isDrawing,
-    handleMouseMove,
-    handleMouseUp,
-    handleTouchMove,
-  ]);
+  }, [readOnly, isDragging, isResizing, isDrawing]);
 
   // Delete selected box
   const handleDelete = useCallback(() => {
@@ -298,6 +266,13 @@ export function useBBoxInteraction(opts: UseBBoxInteractionOptions): UseBBoxInte
   useEffect(() => {
     if (readOnly) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return;
+      if (
+        e.target instanceof HTMLElement &&
+        (e.target.isContentEditable ||
+          e.target.closest('input, textarea, select, [role="textbox"]'))
+      )
+        return;
       if (e.key === 'Delete' || e.key === 'Backspace') handleDelete();
       else if (e.key === 'Escape') {
         setSelectedBoxId(null);
@@ -322,14 +297,9 @@ export function useBBoxInteraction(opts: UseBBoxInteractionOptions): UseBBoxInte
     setSelectedBoxId,
     drawMode,
     setDrawMode,
-    isDragging,
-    isResizing,
-    isDrawing,
     drawingBox,
     handleMouseDown,
     handleBoxMouseDown,
-    handleMouseMove,
-    handleMouseUp,
     handleTouchStart,
     handleBoxTouchStart,
     handleDelete,

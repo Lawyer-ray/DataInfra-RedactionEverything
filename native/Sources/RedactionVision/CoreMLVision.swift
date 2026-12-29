@@ -191,7 +191,10 @@ public final class YOLOGate: @unchecked Sendable {
             throw CoreMLVisionError.modelMissing(modelPath)
         }
         let cfg = MLModelConfiguration()
-        cfg.computeUnits = .all
+        // On macOS 26.5 the 1024px signature NMS pipeline can abort in the
+        // MPSGraph MLIR pass on first prediction. Swift cannot catch that
+        // assertion. Keep YOLO on the Neural Engine and CPU instead.
+        cfg.computeUnits = .cpuAndNeuralEngine
         self.model = try MLModel(contentsOf: URL(fileURLWithPath: modelPath), configuration: cfg)
         self.inputSize = inputSize
         self.categoryForClass = categoryForClass
@@ -202,7 +205,7 @@ public final class YOLOGate: @unchecked Sendable {
                        conf: Double, iou: Double = 0.7) throws -> [VisionBox] {
         // letterbox (pipeline expects the already-letterboxed image); keep the unmap
         // parameters to convert canvas-normalized xywh back to original-image normalized.
-        let (lb, scale, padX, padY, unpadW, unpadH) = VisionImage.letterbox(pixels, width: width, height: height, size: inputSize)
+        let (lb, _, padX, padY, unpadW, unpadH) = VisionImage.letterbox(pixels, width: width, height: height, size: inputSize)
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         let info = CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue)
         let provider = CGDataProvider(data: Data(lb) as CFData)!

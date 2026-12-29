@@ -115,30 +115,20 @@ public final class ModelStore: @unchecked Sendable {
         dir.appendingPathComponent(spec.fileName)
     }
 
-    /// First existing file for this spec in the models dir: catalog fileName, then aliases.
+    /// A partial download must not hide a usable model in the app bundle.
     public func existingPath(for spec: ModelSpec) -> URL? {
-        let fm = FileManager.default
-        let main = path(for: spec)
-        if fm.fileExists(atPath: main.path) { return main }
-        for alias in spec.aliases {
-            let p = dir.appendingPathComponent(alias)
-            if fm.fileExists(atPath: p.path) { return p }
+        let folder = dir
+        for name in [spec.fileName] + spec.aliases {
+            let file = folder.appendingPathComponent(name)
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: file.path),
+                  let size = attrs[.size] as? Int64 else { continue }
+            if name == spec.fileName ? size == spec.sizeBytes : size > 100_000_000 { return file }
         }
         return nil
     }
 
-    /// True when a usable file exists: exact catalog fileName with matching size,
-    /// or an alias file with a plausible size (> 100 MB for the GGUF).
     public func isPresent(_ spec: ModelSpec) -> Bool {
-        let fm = FileManager.default
-        if let attrs = try? fm.attributesOfItem(atPath: path(for: spec).path),
-           let size = attrs[.size] as? Int64, size == spec.sizeBytes { return true }
-        for alias in spec.aliases {
-            let p = dir.appendingPathComponent(alias)
-            if let attrs = try? fm.attributesOfItem(atPath: p.path),
-               let size = attrs[.size] as? Int64, size > 100_000_000 { return true }
-        }
-        return false
+        existingPath(for: spec) != nil
     }
 
     /// Streaming SHA-256 (CryptoKit) to confirm a downloaded file.
