@@ -186,6 +186,9 @@ class DocLayoutSealDetector:
             options = ort.SessionOptions()
             options.intra_op_num_threads = self.threads
             options.inter_op_num_threads = 1
+            # Match the native Mac session. Keep the CPU arena, but avoid a
+            # second large allocation for a fixed-shape memory pattern.
+            options.enable_mem_pattern = False
             options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
             session = ort.InferenceSession(
                 str(self.model_dir / "PP-DocLayoutV3.onnx"),

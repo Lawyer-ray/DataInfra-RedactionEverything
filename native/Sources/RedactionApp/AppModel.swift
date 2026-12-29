@@ -23,7 +23,7 @@ struct RedactionOutcome {
     var redactedText: String? = nil
     var entityMap: [String: String] = [:]
     var redactedCount: Int = 0
-    var redactedImage: NSImage? = nil
+    var sourcePages: [Int] = []
     var outputData: Data? = nil
     var outputExtension: String = "txt"
     var outputName: String = "redacted.txt"
@@ -113,7 +113,46 @@ final class AppModel: ObservableObject {
     @Published var content: String = ""
     @Published var entities: [Entity] = []
     @Published var regions: [SensitiveRegion] = []
-    @Published var pageSize: CGSize = .zero
+    @Published private(set) var reviewPage = 1
+    @Published private(set) var previewLoading = false
+    @Published private(set) var resultImage: NSImage?
+    @Published private(set) var completedPages = 0
+    @Published private(set) var exporting = false
+    private var inspection: Inspection?
+    private var operation: Task<Void, Never>?
+    private var previewTask: Task<Void, Never>?
+    private var batchTask: Task<Void, Never>?
+    var sourcePage: Int {
+        if stage == .result, let pages = outcome?.sourcePages, pages.indices.contains(reviewPage - 1) {
+            return pages[reviewPage - 1]
+        }
+        return reviewPage
+    }
+    var reviewCount: Int {
+        if stage == .result, let pages = outcome?.sourcePages, !pages.isEmpty { return pages.count }
+        return pageCount
+    }
+    var pageSize: CGSize {
+        guard let size = inspection?.pageSizes[sourcePage] ?? inspection?.pageSize else { return .zero }
+        return CGSize(width: size.width, height: size.height)
+    }
+    private(set) var unlocatedIDs = Set<String>()
+    private var bidNames: [String] {
+        bidKeepNamesText.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+    private var redactionConfig: RedactionConfig {
+        RedactionConfig(replacementMode: replacementMode, bidMode: bidMode, bidKeepNames: bidNames,
+                        imageRedactionMethod: imageMethod.rawValue, watermarkText: watermarkText.isEmpty ? nil : watermarkText)
+    }
+    var effectiveEntities: [Entity] {
+        Inspection.effectiveEntities(entities, config: redactionConfig)
+    }
+    var visibleRegions: [SensitiveRegion] {
+        let page = sourcePage
+        return Inspection.selectedRegions(regions.filter { $0.page == page },
+                                          for: effectiveEntities.filter { $0.page == page })
+    }
     @Published var pageCount: Int = 0
     @Published var previewImage: NSImage?
     @Published var replacementMode: ReplacementMode = .structured
@@ -152,23 +191,19 @@ final class AppModel: ObservableObject {
     }
 
     private var fileData: Data?
-    private let engines = NativeEngines()
+    private var engines = NativeEngines()
+    private let engineWork = DispatchGroup()
+    private var terminating = false
     private var activeRunner: BatchRunner?
     private var gpuTimer: Timer?
 
     init() {
         selectedTypeIDs = Set(HybridNERService.defaultEntityTypes().map { $0.id })
-        resolveModelPaths()
         // Persisted UI prefs (mirror frontend localStorage keys)
         if let t = UserDefaults.standard.string(forKey: "redaction_theme_v1"), t == "dark" { themeDark = true }
         if let l = UserDefaults.standard.string(forKey: "redaction_lang_v1"), l == "en" { lang = .en }
         L.set(lang)
         applyAppearance()
-        // Shared engines point at resolved model paths
-        engines.nerModelPath = nerModelPath
-        engines.sealModelPath = sealModelPath
-        engines.visionCompiledDir = resolveVisionModelsDir()
-        engines.visionPromptsPath = (resolveVisionModelsDir() as NSString).deletingLastPathComponent + "/yoloworld_prompts.json"
         jobs = BatchStore.shared.all()
         loadConfigState()
         // Dev/automation: REDACTION_START_PAGE=batch|structured|jobs|history|settings|preset|start
@@ -214,7 +249,7 @@ final class AppModel: ObservableObject {
         }
         // Model presence (Scheme B: weights live in Application Support or user-picked dir)
         refreshModelStates()
-        if !nerModelPath.isEmpty == false || ProcessInfo.processInfo.environment["REDACTION_SHOW_MODEL_SETUP"] == "1" {
+        if nerModelPath.isEmpty || ProcessInfo.processInfo.environment["REDACTION_SHOW_MODEL_SETUP"] == "1" {
             showModelSetup = true
         }
         // Preload local engines in background so service dots are real and first run is fast
@@ -230,19 +265,34 @@ final class AppModel: ObservableObject {
         for spec in ModelCatalog.all {
             present[spec.id] = store.isPresent(spec)
         }
+        let next = NativeEngines()
+        if next.nerModelPath != nerModelPath || next.sealModelPath != sealModelPath ||
+            next.visionCompiledDir != engines.visionCompiledDir {
+            // Existing jobs retain their own engines. New work sees the new paths.
+            engines = next
+            nerLoaded = false
+            warmupDone = false
+            visionLoaded = false
+        }
+        nerModelPath = engines.nerModelPath
+        sealModelPath = engines.sealModelPath
+        present[ModelCatalog.hasNER.id] = !nerModelPath.isEmpty
+        if !sealModelPath.isEmpty {
+            present[ModelCatalog.docLayout.id] = true
+            present[ModelCatalog.docLayoutData.id] = FileManager.default.fileExists(atPath: sealModelPath + ".data")
+        }
         modelPresent = present
         modelsDirPath = store.dir.path
-        resolveModelPaths()
     }
 
     /// True if all required models (HaS NER) are on disk.
     var requiredModelsPresent: Bool {
-        ModelStore.shared.isPresent(ModelCatalog.hasNER)
+        !nerModelPath.isEmpty
     }
 
     /// Total download size for missing optional files, for display.
     var missingOptionalModels: [ModelSpec] {
-        ModelCatalog.docLayoutFiles.filter { !ModelStore.shared.isPresent($0) }
+        ModelCatalog.docLayoutFiles.filter { modelPresent[$0.id] != true }
     }
 
     /// Download one spec with progress; updates published state and re-resolves paths on finish.
@@ -271,9 +321,8 @@ final class AppModel: ObservableObject {
                     self.modelDownloadState[spec.id] = 1
                     self.modelDownloadStatus[spec.id] = L.t("已完成")
                     self.modelPresent[spec.id] = true
-                    self.resolveModelPaths()
-                    // If NER just arrived, load it now
-                    if spec.id == ModelCatalog.hasNER.id { Task { await self.warmup() } }
+                    self.refreshModelStates()
+                    if self.requiredModelsPresent { Task { await self.warmup() } }
                 case .failure(let err):
                     self.modelDownloadStatus[spec.id] = L.t("下载失败：") + err.localizedDescription
                 }
@@ -289,7 +338,7 @@ final class AppModel: ObservableObject {
 
     /// Download all missing files (NER first, then DocLayout pair).
     func downloadAllMissingModels() {
-        let missing = ModelCatalog.all.filter { !ModelStore.shared.isPresent($0) }
+        let missing = ModelCatalog.all.filter { modelPresent[$0.id] != true }
         guard !missing.isEmpty else { showModelSetup = false; return }
         downloadMissingSequentially(missing)
     }
@@ -328,7 +377,7 @@ final class AppModel: ObservableObject {
 
     func resetModelsDirectory() {
         ModelStore.shared.setCustomDir(nil)
-        refreshModelStates()
+        rescanModels()
     }
 
     /// Open the models folder in Finder (so the user can drop files manually).
@@ -398,37 +447,39 @@ final class AppModel: ObservableObject {
         if totalGB != gpuTotalGB { gpuTotalGB = totalGB }
     }
 
-    /// Load the in-process NER engine + vision pipeline once (called at launch and before use).
+    /// Warm up the NER engine. Only scanned documents need the vision models.
     /// Runs off the main thread so the window stays responsive (Metal kernel compile takes seconds).
     func warmup() async {
+        guard !terminating else { return }
         guard !nerLoaded else { warmupDone = true; return }
+        engineWork.enter()
+        defer { engineWork.leave() }
         let eng = engines
         let ok = await Task.detached(priority: .userInitiated) { eng.ensureLoaded() }.value
+        guard eng === engines else { return }
         warmupDone = true
+        visionLoaded = FileManager.default.fileExists(atPath: eng.visionCompiledDir + "/signature_yolo11n_1024_nms.mlmodelc")
         if ok {
             nerLoaded = true
-            visionLoaded = true
         } else {
             statusMessage = L.t("未找到 HaS 模型文件（可用 REDACTION_NER_MODEL 指定路径）")
             if !requiredModelsPresent { showModelSetup = true }
         }
     }
 
-    /// Ensure shared engines are loaded (NER + OCR-HaS + visual pipeline).
-    @discardableResult
-    func ensureEngines() -> Bool {
-        if nerLoaded { return true }
-        engines.nerModelPath = nerModelPath
-        engines.sealModelPath = sealModelPath
-        engines.visionCompiledDir = resolveVisionModelsDir()
-        engines.visionPromptsPath = (resolveVisionModelsDir() as NSString).deletingLastPathComponent + "/yoloworld_prompts.json"
-        if engines.ensureLoaded() {
-            nerLoaded = true
-            visionLoaded = true
-            return true
+    /// Metal can abort on exit if its static teardown runs with live model buffers.
+    /// Include previously cancelled documents still returning from native inference.
+    func prepareForTermination() async {
+        terminating = true
+        gpuTimer?.invalidate()
+        operation?.cancel()
+        batchTask?.cancel()
+        activeRunner?.cancel()
+        previewTask?.cancel()
+        await withCheckedContinuation { continuation in
+            engineWork.notify(queue: .main) { continuation.resume() }
         }
-        statusMessage = L.t("未找到 HaS 模型文件（可用 REDACTION_NER_MODEL 指定路径）")
-        return false
+        engines.shutdown()
     }
 
     /// Navigate to the single-file page with a clean upload stage (sidebar click never resumes a stale stage).
@@ -487,8 +538,7 @@ final class AppModel: ObservableObject {
         ConfigStore.shared.savePresets(presets)
     }
     func saveBidConfig() {
-        let names = bidKeepNamesText.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        bidConfig = BidConfig(lawFirmNames: names)
+        bidConfig = BidConfig(lawFirmNames: bidNames)
         ConfigStore.shared.saveBidConfig(bidConfig)
     }
 
@@ -574,19 +624,33 @@ final class AppModel: ObservableObject {
         let runner = BatchRunner(store: .shared)
         activeRunner = runner
         let sharedEngines = engines
-        Task.detached { [weak self] in
+        activeJobID = job.id
+        batchTask = Task {
+            guard !terminating else { return }
+            engineWork.enter()
+            defer { engineWork.leave() }
             let result = await runner.run(job: job, retryFailed: retryFailed) { item in
                 var item = item
                 do {
-                    let insp = try await FileProcessor.inspect(path: item.path, engines: sharedEngines)
-                    let outcome = try FileProcessor.redact(path: item.path, inspection: insp, config: cfg)
-                    let outURL = outDir.appendingPathComponent(outcome.outputName)
-                    try outcome.outputData.write(to: outURL)
+                    try Task.checkCancellation()
+                    let url = URL(fileURLWithPath: item.path)
+                    let data = try Data(contentsOf: url)
+                    let insp = try await FileProcessor.inspect(name: url.lastPathComponent, data: data, engines: sharedEngines)
+                    let outcome = try FileProcessor.redact(name: url.lastPathComponent, data: data, inspection: insp, config: cfg)
+                    try Task.checkCancellation()
+                    var outURL = outDir.appendingPathComponent(outcome.outputName)
+                    if FileManager.default.fileExists(atPath: outURL.path) {
+                        outURL = outDir.appendingPathComponent(item.id.uuidString + "_" + outcome.outputName)
+                    }
+                    try outcome.outputData.write(to: outURL, options: .withoutOverwriting)
                     item.stage = .done
                     item.entityCount = insp.entities.count
                     item.redactedCount = outcome.redactedCount
                     item.outputPath = outURL.path
                     item.finishedAt = Date().timeIntervalSince1970
+                } catch is CancellationError {
+                    item.stage = .queued
+                    item.startedAt = nil
                 } catch {
                     item.stage = .failed
                     item.error = error.localizedDescription
@@ -594,17 +658,17 @@ final class AppModel: ObservableObject {
                 }
                 return item
             }
-            await MainActor.run {
-                self?.jobs = BatchStore.shared.all()
-                self?.activeJobID = result.id
-                self?.batchRunning = false
-                self?.activeRunner = nil
-                self?.statusMessage = L.t("批量完成: \(result.doneCount)/\(result.items.count)")
-            }
+            jobs = BatchStore.shared.all()
+            activeJobID = result.id
+            batchRunning = false
+            activeRunner = nil
+            batchTask = nil
+            statusMessage = result.cancelled ? L.t("已取消") : L.t("批量完成: \(result.doneCount)/\(result.items.count)")
         }
     }
 
     func cancelBatch() {
+        batchTask?.cancel()
         activeRunner?.cancel()
         if let id = activeJobID, var job = BatchStore.shared.job(id) {
             job.cancelled = true
@@ -785,13 +849,13 @@ final class AppModel: ObservableObject {
         return ByteCountFormatter.string(fromByteCount: Int64(d.count), countStyle: .file)
     }
     var isScannedKind: Bool { kind == "image" || kind == "pdf_scanned" }
-    var modelEngineError: String { statusMessage.isEmpty ? L.t("未找到 HaS 模型文件（可用 REDACTION_NER_MODEL 指定路径）") : statusMessage }
     var hasFile: Bool { fileURL != nil }
-    var selectedCount: Int { entities.filter { $0.selected }.count }
+    var selectedCount: Int { effectiveEntities.lazy.filter { $0.selected && !self.unlocatedIDs.contains($0.id) }.count }
     var totalCount: Int { entities.count }
 
     var statusLabel: String {
         if hasError { return L.t("识别失败") }
+        if exporting { return L.t("正在生成脱敏文件…") }
         if busy { return L.t("识别中") }
         if entities.isEmpty { return hasFile ? L.t("无识别结果") : L.t("待上传") }
         return L.t("待复核")
@@ -816,6 +880,9 @@ final class AppModel: ObservableObject {
     }
 
     func typeName(_ t: String) -> String {
+        if t == "manual_region" { return L.t("框选区域") }
+        if t == "official_seal" { return L.t("公章") }
+        if t == "signature" { return L.t("签字") }
         let zh = TypeRegistry.shared.name(for: t) ?? t
         return L.entityName(t, zh: zh.isEmpty ? t : zh)
     }
@@ -835,55 +902,6 @@ final class AppModel: ObservableObject {
     /// Search roots: explicit env > app bundle Resources > cwd > ancestors of cwd > ancestors of the
     /// executable (e.g. native/build/RedactionEverything.app → repo root). `open -a` starts with cwd "/",
     /// so the executable-relative walk is essential for local dev runs.
-    private func searchRoots() -> [URL] {
-        var roots: [URL] = []
-        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        var u = cwd
-        for _ in 0..<4 { roots.append(u); u = u.deletingLastPathComponent() }
-        var exe = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
-        exe = exe.deletingLastPathComponent()
-        for _ in 0..<6 { roots.append(exe); exe = exe.deletingLastPathComponent() }
-        roots.append(Bundle.main.bundleURL)
-        if let res = Bundle.main.resourceURL { roots.append(res) }
-        return roots
-    }
-
-    private func resolveVisionModelsDir() -> String {
-        for root in searchRoots() {
-            let dir = root.appendingPathComponent("native/models/vision/compiled").path
-            if FileManager.default.fileExists(atPath: dir + "/doc_orientation_fp16.mlmodelc") {
-                return dir
-            }
-        }
-        return "native/models/vision/compiled"
-    }
-
-    private func resolveModelPaths() {
-        let env = ProcessInfo.processInfo.environment
-        let relNer = "backend/models/has/has_4.0_0.6B.Q8_0.gguf"
-        let relSeal = "backend/models/vision/pp_doclayoutv3/PP-DocLayoutV3.onnx"
-        let store = ModelStore.shared
-        var nerCandidates: [String] = [env["REDACTION_NER_MODEL"] ?? ""]
-        var sealCandidates: [String] = [env["REDACTION_SEAL_MODEL"] ?? ""]
-        // 1) downloaded models (Application Support or user-picked dir); accepts catalog name + aliases
-        if let p = store.existingPath(for: ModelCatalog.hasNER) { nerCandidates.append(p.path) }
-        if let p = store.existingPath(for: ModelCatalog.docLayout) { sealCandidates.append(p.path) }
-        // 2) bundle (if built with --with-models)
-        if let res = Bundle.main.resourceURL {
-            nerCandidates.append(res.appendingPathComponent("models/has/has_4.0_0.6B.Q8_0.gguf").path)
-            sealCandidates.append(res.appendingPathComponent("models/vision/pp_doclayoutv3/PP-DocLayoutV3.onnx").path)
-        }
-        // 3) repo-relative (dev)
-        for root in searchRoots() {
-            nerCandidates.append(root.appendingPathComponent(relNer).path)
-            sealCandidates.append(root.appendingPathComponent(relSeal).path)
-        }
-        nerCandidates = nerCandidates.filter { !$0.isEmpty }
-        sealCandidates = sealCandidates.filter { !$0.isEmpty }
-        nerModelPath = nerCandidates.first { FileManager.default.fileExists(atPath: $0) } ?? ""
-        sealModelPath = sealCandidates.first { FileManager.default.fileExists(atPath: $0) } ?? ""
-    }
-
     // MARK: - Open
 
     func pickFile() {
@@ -896,39 +914,26 @@ final class AppModel: ObservableObject {
     }
 
     func open(url: URL) {
-        do {
-            let data = try Data(contentsOf: url)
-            page = .single
-            fileURL = url
-            fileData = data
-            fileName = url.lastPathComponent
-            entities = []
-            regions = []
-            content = ""
-            outcome = nil
-            previewImage = nil
-            hasError = false
-            busy = true
-            query = ""
-            statusMessage = L.t("解析中…")
-            stage = .loading
-            Task { await process() }
-        } catch {
-            hasError = true
-            statusMessage = L.t("读取失败: \(error.localizedDescription)")
-        }
+        resetToUpload()
+        page = .single
+        fileURL = url
+        fileName = url.lastPathComponent
+        query = ""
+        beginInspection(url)
     }
 
     func reprocess() {
-        guard fileURL != nil, !busy else { return }
-        busy = true
-        hasError = false
-        entities = []; regions = []; content = ""; previewImage = nil; outcome = nil
-        stage = .loading
-        Task { await process() }
+        guard let url = fileURL, !busy else { return }
+        open(url: url)
     }
 
     func resetToUpload() {
+        operation?.cancel()
+        previewTask?.cancel()
+        operation = nil
+        previewTask = nil
+        inspection = nil
+        unlocatedIDs = []
         fileURL = nil
         fileData = nil
         fileName = ""
@@ -936,66 +941,77 @@ final class AppModel: ObservableObject {
         content = ""
         entities = []
         regions = []
+        selectedEntitiesUndoStack = []
+        selectedEntitiesRedoStack = []
         previewImage = nil
+        resultImage = nil
+        previewLoading = false
+        reviewPage = 1
+        pageCount = 0
+        completedPages = 0
         outcome = nil
         hasError = false
         busy = false
+        exporting = false
+        statusMessage = ""
         stage = .upload
     }
 
-    private func detectKind(name: String, data: Data) -> String {
-        let ext = (name as NSString).pathExtension.lowercased()
-        switch ext {
-        case "txt", "md", "csv", "json", "xml", "html": return "txt"
-        case "docx": return "docx"
-        case "png", "jpg", "jpeg", "tif", "tiff", "bmp", "heic": return "image"
-        case "pdf":
-            guard let pdf = PDFDocument(data: data), pdf.pageCount > 0 else { return "pdf_scanned" }
-            var total = 0
-            for i in 0..<pdf.pageCount {
-                total += (pdf.page(at: i)?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count
+    private nonisolated static func readDocument(_ url: URL) async throws -> Data {
+        try Task.checkCancellation()
+        return try Data(contentsOf: url)
+    }
+
+    private func beginInspection(_ url: URL) {
+        busy = true
+        statusMessage = L.t("解析中…")
+        stage = .loading
+        let options = InspectOptions(corefEnabled: corefEnabled)
+        let engine = engines
+        operation = Task {
+            guard !terminating else { return }
+            engineWork.enter()
+            defer { engineWork.leave() }
+            do {
+                // Keep the same bytes for recognition, review and final export.
+                let data = try await Self.readDocument(url)
+                try Task.checkCancellation()
+                fileData = data
+                let result = try await FileProcessor.inspect(name: url.lastPathComponent, data: data,
+                                                             engines: engine, options: options) {
+                    [weak self] completed, total in
+                    await self?.reportProgress(completed, total: total)
+                }
+                try Task.checkCancellation()
+                inspection = result
+                unlocatedIDs = result.unlocatedEntityIDs
+                kind = result.kind
+                pageCount = result.pageCount
+                content = result.content
+                entities = result.entities
+                regions = result.regions
+                if engine === engines, isScannedKind { visionLoaded = engine.visual?.hasSignatureModel == true }
+                statusMessage = entities.isEmpty ? L.t("未识别到敏感信息") : L.t("识别到 \(entities.count) 处敏感信息")
+                stage = .preview
+                busy = false
+                addRecent(hasOutput: false)
+                if ProcessInfo.processInfo.environment["REDACTION_AUTOREDACT"] == "1" { startRedaction() }
+                else if isScannedKind { displayPage(1) }
+            } catch {
+                guard !Task.isCancelled else { return }
+                hasError = true
+                busy = false
+                statusMessage = L.t("处理失败: \(error.localizedDescription)")
+                stage = .preview
             }
-            return Double(total) / Double(pdf.pageCount) < 60 ? "pdf_scanned" : "pdf_text"
-        default: return "txt"
         }
     }
 
-    // MARK: - Process pipeline
-
-    private func process() async {
-        guard let url = fileURL, let data = fileData else { return }
-        let detectedKind = detectKind(name: url.lastPathComponent, data: data)
-        self.kind = detectedKind
-        defer { busy = false }
-        do {
-            // Multi-page aware native pipeline (same code path as batch/CLI): OCR+HaS NER,
-            // visual features (seal/signature) as selectable entities, RuleEngine identity
-            // superset, coref toggle honoured.
-            guard ensureEngines() else { hasError = true; statusMessage = modelEngineError; stage = .preview; return }
-            let opts = InspectOptions(corefEnabled: corefEnabled, enableVisual: true)
-            let insp = try await FileProcessor.inspect(path: url.path, engines: engines, options: opts)
-            kind = insp.kind
-            self.kind = insp.kind
-            pageCount = insp.pageCount
-            content = insp.content
-            entities = insp.entities
-            regions = insp.regions
-            if insp.kind == "image" {
-                pageSize = CGSize(width: insp.pageSize.width, height: insp.pageSize.height)
-                previewImage = NSImage(data: data)
-            } else if insp.kind == "pdf_scanned" {
-                pageSize = CGSize(width: insp.pageSize.width, height: insp.pageSize.height)
-                previewImage = previewImageForScanPage(data: data, dpi: 150)
-            }
-            statusMessage = entities.isEmpty ? L.t("未识别到敏感信息") : L.t("识别到 \(entities.count) 处敏感信息")
-            stage = .preview
-            addRecent(hasOutput: false)
-            if ProcessInfo.processInfo.environment["REDACTION_AUTOREDACT"] == "1" { startRedaction() }
-        } catch {
-            hasError = true
-            statusMessage = L.t("处理失败: \(error.localizedDescription)")
-            stage = .preview
-        }
+    private func reportProgress(_ completed: Int, total: Int) {
+        guard !Task.isCancelled else { return }
+        pageCount = total
+        completedPages = completed
+        statusMessage = L.t("正在识别…")
     }
 
     private func addRecent(hasOutput: Bool) {
@@ -1005,51 +1021,88 @@ final class AppModel: ObservableObject {
         if recentFiles.count > 5 { recentFiles = Array(recentFiles.prefix(5)) }
     }
 
-    private func visualBoxesToRegions(_ vp: VisualPipeline, pageW: Int, pageH: Int) -> [SensitiveRegion] {
-        guard let img = previewImage, let tiff = img.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: tiff), let cg = rep.cgImage else { return [] }
-        let rgba = VisionImage.rgba(cg)
-        let boxes = vp.detect(pixels: rgba.pixels, width: rgba.width, height: rgba.height,
-                              categories: ["official_seal", "signature"])
-        var out: [SensitiveRegion] = []
-        for b in boxes {
-            let label: String = b.category == "official_seal" ? L.t("公章") : L.t("签字")
-            let left = Int(b.x * Double(pageW))
-            let top = Int(b.y * Double(pageH))
-            let w = Int(b.width * Double(pageW))
-            let h = Int(b.height * Double(pageH))
-            out.append(SensitiveRegion(text: label, entityType: b.category, left: left, top: top,
-                                       width: w, height: h, confidence: b.confidence,
-                                       source: "visual_features"))
+    /// Only the visible pair of pages is retained. Cancelled renders never
+    /// publish into a newer document, even when the page number is identical.
+    func displayPage(_ number: Int) {
+        guard isScannedKind, (1...max(1, reviewCount)).contains(number), let data = fileData else { return }
+        previewTask?.cancel()
+        reviewPage = number
+        previewImage = nil
+        resultImage = nil
+        let redacted = stage == .result ? outcome?.outputData : nil
+        if kind == "image" {
+            previewImage = NSImage(data: data)
+            resultImage = redacted.flatMap { NSImage(data: $0) }
+            return
         }
-        return out
+        let original = sourcePage
+        previewLoading = true
+        previewTask = Task {
+            let left = await Self.renderPage(data, number: original)
+            guard !Task.isCancelled else { return }
+            if let redacted {
+                let right = await Self.renderPage(redacted, number: number)
+                guard !Task.isCancelled else { return }
+                resultImage = right.map { NSImage(cgImage: $0, size: .zero) }
+            }
+            previewImage = left.map { NSImage(cgImage: $0, size: .zero) }
+            previewLoading = false
+        }
     }
 
-    private func previewImageForScanPage(data: Data, dpi: Double) -> NSImage? {
-        guard let bmp = try? pdfiumRenderPage(data: data, pageIndex: 0, dpi: dpi),
-              let cg = CGImageFromBitmap(bmp) else { return nil }
-        return NSImage(cgImage: cg, size: NSSize(width: bmp.width, height: bmp.height))
+    private nonisolated static func renderPage(_ data: Data, number: Int) async -> CGImage? {
+        guard !Task.isCancelled,
+              let bitmap = try? pdfiumRenderPage(data: data, pageIndex: number - 1, dpi: 150) else { return nil }
+        return FileProcessor.cgImageFromBGRA(bitmap)
     }
 
-    private func CGImageFromBitmap(_ bmp: RenderedBitmap) -> CGImage? {
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        let info = CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
-        guard let provider = CGDataProvider(data: bmp.bgra as CFData) else { return nil }
-        return CGImage(width: bmp.width, height: bmp.height, bitsPerComponent: 8, bitsPerPixel: 32,
-                       bytesPerRow: bmp.bytesPerRow, space: cs, bitmapInfo: info, provider: provider,
-                       decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    func returnToReview() {
+        let original = sourcePage
+        stage = .preview
+        outcome = nil
+        displayPage(original)
     }
 
     // MARK: - Review actions
+
+    /// The image overlay supplies top-left coordinates in display points.
+    /// Store rectangles by immutable ID so undo/redo only needs entity snapshots.
+    func addManualRegion(_ rect: CGRect, in display: CGSize, page: Int) {
+        guard stage == .preview, isScannedKind, page == sourcePage, previewImage != nil,
+              display.width > 0, display.height > 0, pageSize.width > 0, pageSize.height > 0 else { return }
+        let clip = rect.standardized.intersection(CGRect(origin: .zero, size: display))
+        guard !clip.isNull, clip.width >= 2, clip.height >= 2 else { return }
+        let sx = pageSize.width / display.width, sy = pageSize.height / display.height
+        let x = Int(floor(clip.minX * sx)), y = Int(floor(clip.minY * sy))
+        let right = min(Int(pageSize.width), Int(ceil(clip.maxX * sx)))
+        let bottom = min(Int(pageSize.height), Int(ceil(clip.maxY * sy)))
+        let id = UUID().uuidString
+        let number = regions.lazy.filter { $0.source == "manual" }.count + 1
+        let label = "\(L.t("框选区域")) #\(number)"
+        var box = SensitiveRegion(text: label, entityType: "manual_region", left: x, top: y,
+                                  width: right - x, height: bottom - y,
+                                  confidence: 1, source: "manual", page: page)
+        box.entityID = id
+        pushUndoSnapshot()
+        regions.append(box)
+        entities.insert(Entity(id: id, text: label, type: box.entityType, start: 0, end: 0,
+                               page: page, source: .manual), at: 0)
+    }
 
     func toggle(_ entity: Entity) {
         pushUndoSnapshot()
         guard let idx = entities.firstIndex(where: { $0.id == entity.id }) else { return }
         entities[idx].selected.toggle()
     }
-    func selectAll(_ value: Bool) {
+    func select(_ rows: [Entity], value: Bool) {
+        let ids = Set(rows.map(\.id))
+        guard entities.contains(where: { ids.contains($0.id) && $0.selected != value }) else { return }
         pushUndoSnapshot()
-        for i in entities.indices { entities[i].selected = value }
+        var updated = entities
+        for i in updated.indices where ids.contains(updated[i].id) {
+            updated[i].selected = value
+        }
+        entities = updated
     }
     func toggleType(_ id: String) {
         if selectedTypeIDs.contains(id) { selectedTypeIDs.remove(id) } else { selectedTypeIDs.insert(id) }
@@ -1058,45 +1111,58 @@ final class AppModel: ObservableObject {
     // MARK: - Redact (preview result stage)
 
     func startRedaction() {
-        guard let url = fileURL else { return }
-        do {
-            let insp = Inspection(kind: kind, content: content, pageCount: pageCount,
-                                  entities: entities, regions: regions,
-                                  pageSize: (Int(pageSize.width), Int(pageSize.height)))
-            var cfg = RedactionConfig(replacementMode: replacementMode,
-                                      imageRedactionMethod: imageMethod.rawValue,
-                                      watermarkText: watermarkText.isEmpty ? nil : watermarkText)
-            cfg.bidMode = bidMode
-            cfg.bidKeepNames = bidKeepNamesText.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            let outcome = try FileProcessor.redact(path: url.path, inspection: insp, config: cfg, selectedEntityIDs: Set(entities.filter { $0.selected }.map { $0.id }))
-            var out = RedactionOutcome()
-            out.entityMap = outcome.entityMap
-            out.redactedCount = outcome.redactedCount
-            out.redactedText = outcome.redactedText
-            out.outputData = outcome.outputData
-            out.outputName = outcome.outputName
-            out.outputExtension = (outcome.outputName as NSString).pathExtension
-            if kind == "image" || kind == "pdf_scanned" {
-                // preview of redacted image (first page) for the result stage
-                if let img = NSImage(data: outcome.outputData) { out.redactedImage = img }
+        guard !busy, let data = fileData, var snapshot = inspection else { return }
+        snapshot.entities = entities
+        snapshot.regions = regions
+        let config = redactionConfig
+        let name = fileName
+        busy = true
+        exporting = true
+        hasError = false
+        statusMessage = L.t("正在生成脱敏文件…")
+        stage = .loading
+        operation = Task {
+            do {
+                let result = try await Self.generate(name, data: data, inspection: snapshot, config: config)
+                try Task.checkCancellation()
+                var out = RedactionOutcome()
+                out.entityMap = result.entityMap
+                out.redactedCount = result.redactedCount
+                out.redactedText = result.redactedText
+                out.outputData = result.outputData
+                out.outputName = result.outputName
+                out.outputExtension = (result.outputName as NSString).pathExtension
+                out.sourcePages = result.sourcePages
+                outcome = out
+                addRecent(hasOutput: true)
+                statusMessage = L.t("匿名化完成，共处理 \(out.redactedCount) 处")
+                stage = .result
+                displayPage((out.sourcePages.firstIndex(of: reviewPage) ?? 0) + 1)
+            } catch {
+                guard !Task.isCancelled else { return }
+                hasError = true
+                statusMessage = L.t("匿名化失败: \(error.localizedDescription)")
+                stage = .preview
+                displayPage(reviewPage)
             }
-            self.outcome = out
-            addRecent(hasOutput: true)
-            statusMessage = L.t("匿名化完成，共处理 \(out.redactedCount) 处")
-            stage = .result
-        } catch {
-            hasError = true
-            statusMessage = L.t("匿名化失败: \(error.localizedDescription)")
+            exporting = false
+            busy = false
         }
     }
 
-    private func selectedNormalizedBoxes() -> [(x: Double, y: Double, width: Double, height: Double)] {
-        let W = max(1, Double(pageSize.width)), H = max(1, Double(pageSize.height))
-        return regions.filter { r in
-            entities.contains { $0.selected && $0.type == r.entityType && $0.text == r.text }
-        }.map { r in
-            (Double(r.left) / W, Double(r.top) / H, Double(r.width) / W, Double(r.height) / H)
-        }
+    private nonisolated static func generate(_ name: String, data: Data, inspection: Inspection,
+                                             config: RedactionConfig) async throws -> RedactionPipeline.RedactionOutcome {
+        try FileProcessor.redact(name: name, data: data, inspection: inspection, config: config)
+    }
+
+    func cancelOperation() {
+        guard exporting else { resetToUpload(); return }
+        operation?.cancel()
+        busy = false
+        exporting = false
+        statusMessage = L.t("已取消")
+        stage = .preview
+        displayPage(reviewPage)
     }
 
     // MARK: - Download

@@ -1,9 +1,10 @@
 // Copyright 2026 DataInfra-RedactionEverything Contributors
 
-import { type FC, useEffect, useRef, useState } from 'react';
+import { type FC, useEffect, useEffectEvent, useRef, useState } from 'react';
 import ImageBBoxEditor, { type BoundingBox } from '@/components/ImageBBoxEditor';
 import { PaginationRail } from '@/components/PaginationRail';
 import { useT } from '@/i18n';
+import { CHANNEL_NAME, editorChannelName, matchesEditorPage } from '../image-editor-channel';
 
 interface TypeOption {
   id: string;
@@ -11,10 +12,9 @@ interface TypeOption {
   color: string;
 }
 
-const CHANNEL_NAME = 'playground-image-popout';
-
 export const PlaygroundImagePopout: FC = () => {
   const t = useT();
+  const [fileId, setFileId] = useState<string>();
   const [imageUrl, setImageUrl] = useState<string>('');
   const [boxes, setBoxes] = useState<BoundingBox[]>([]);
   const [types, setTypes] = useState<TypeOption[]>([]);
@@ -24,33 +24,34 @@ export const PlaygroundImagePopout: FC = () => {
   const channelRef = useRef<BroadcastChannel | null>(null);
   const suppressRef = useRef(false);
 
-  useEffect(() => {
-    const ch = new BroadcastChannel(CHANNEL_NAME);
-    channelRef.current = ch;
-
-    ch.onmessage = (e) => {
-      const d = e.data;
-      if (d?.type === 'init') {
-        setImageUrl(d.rawImageUrl || d.imageUrl || '');
-        setBoxes(d.boxes ?? []);
+  const onMessage = useEffectEvent((event: MessageEvent) => {
+    const d = event.data;
+    if (d?.type === 'init' || d?.type === 'page-update') {
+      if (d.type === 'init') {
         setTypes(d.visionTypes ?? []);
-        setCurrentPage(Number(d.currentPage || 1));
-        setTotalPages(Math.max(1, Number(d.totalPages || 1)));
         setReady(true);
       }
-      if (d?.type === 'image-update') {
-        setImageUrl(d.imageUrl || '');
-      }
-      if (d?.type === 'page-update') {
-        setCurrentPage(Number(d.currentPage || 1));
-        setTotalPages(Math.max(1, Number(d.totalPages || 1)));
-      }
-      if (d?.type === 'boxes-update') {
-        if (suppressRef.current) return;
+      if (d.type === 'init' || 'imageUrl' in d) {
+        suppressRef.current = false;
+        setFileId(d.fileId);
+        setImageUrl(d.rawImageUrl || d.imageUrl || '');
         setBoxes(d.boxes ?? []);
       }
-    };
+      setCurrentPage(Number(d.currentPage || 1));
+      setTotalPages(Math.max(1, Number(d.totalPages || 1)));
+    } else if (d?.type === 'image-update' && !fileId) {
+      // A legacy opener sends the bitmap separately.
+      setImageUrl(d.imageUrl || '');
+    } else if (d?.type === 'boxes-update' && !suppressRef.current) {
+      if (fileId && !matchesEditorPage(d, fileId, currentPage)) return;
+      setBoxes(d.boxes ?? []);
+    }
+  });
 
+  useEffect(() => {
+    const ch = new BroadcastChannel(editorChannelName(window.location.hash));
+    channelRef.current = ch;
+    ch.onmessage = (event) => onMessage(event);
     ch.postMessage({ type: 'popout-ready' });
     return () => ch.close();
   }, []);
@@ -63,7 +64,7 @@ export const PlaygroundImagePopout: FC = () => {
   const handleBoxesChange = (next: BoundingBox[]) => {
     setBoxes(next);
     suppressRef.current = true;
-    channelRef.current?.postMessage({ type: 'boxes-sync', boxes: next });
+    channelRef.current?.postMessage({ type: 'boxes-sync', fileId, currentPage, boxes: next });
     requestAnimationFrame(() => {
       suppressRef.current = false;
     });
@@ -72,7 +73,13 @@ export const PlaygroundImagePopout: FC = () => {
   const handleBoxesCommit = (prev: BoundingBox[], next: BoundingBox[]) => {
     setBoxes(next);
     suppressRef.current = true;
-    channelRef.current?.postMessage({ type: 'boxes-commit', prevBoxes: prev, nextBoxes: next });
+    channelRef.current?.postMessage({
+      type: 'boxes-commit',
+      fileId,
+      currentPage,
+      prevBoxes: prev,
+      nextBoxes: next,
+    });
     requestAnimationFrame(() => {
       suppressRef.current = false;
     });
@@ -80,8 +87,7 @@ export const PlaygroundImagePopout: FC = () => {
 
   const handlePageChange = (page: number) => {
     const nextPage = Math.min(Math.max(1, page), totalPages);
-    setCurrentPage(nextPage);
-    channelRef.current?.postMessage({ type: 'page-change', page: nextPage });
+    channelRef.current?.postMessage({ type: 'page-change', fileId, currentPage, page: nextPage });
   };
 
   if (!ready) {

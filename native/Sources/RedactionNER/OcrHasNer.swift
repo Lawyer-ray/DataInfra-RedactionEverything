@@ -11,7 +11,8 @@ public final class OcrHasNerService: @unchecked Sendable {
     let engine: HaSNerEngine
     /// Set when the last analyze() call failed (generation/parse error) — callers must
     /// surface this instead of treating an empty result as "no sensitive data".
-    public private(set) var lastError: String?
+    private var storedError: String?
+    public var lastError: String? { cacheLock.withLock { storedError } }
     // Oracle has_client has a NER cache (text+types key, TTL 300s). We do the same:
     // without it, the AMOUNT narrowing re-ask ("数值") repeats the same page text on
     // every page and doubles NER cost per page.
@@ -130,6 +131,25 @@ public final class OcrHasNerService: @unchecked Sendable {
 
     /// Run the OCR+HaS NER channel over OCR block texts (in block order).
     public func analyze(blockTexts: [String]) async -> [(type: String, text: String)] {
+        do {
+            let result = try await analyzeChecked(blockTexts: blockTexts)
+            setLastError(nil)
+            return result
+        } catch {
+            setLastError(error.localizedDescription)
+            return []
+        }
+    }
+
+    private func setLastError(_ error: String?) {
+        cacheLock.lock(); defer { cacheLock.unlock() }
+        storedError = error
+    }
+
+    /// The app and batch pipeline must fail the document on a page error.
+    /// A concurrent caller cannot infer success from another page's lastError.
+    public func analyzeChecked(blockTexts: [String]) async throws -> [(type: String, text: String)] {
+        try Task.checkCancellation()
         let payload = Self.buildPayload(texts: blockTexts)
         if payload.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [] }
         let (labels, labelToID) = Self.defaultQueryLabels()
@@ -141,21 +161,16 @@ public final class OcrHasNerService: @unchecked Sendable {
         let prompt = HaSNerPrompt.build(text: payload, types: hasLabels)
         let maxTok = Int32(HaSNerPrompt.maxTokens(types: hasLabels, text: payload,
                                                   contextTokens: engine.perSeqContext))
-        do {
-            let primary = try engine.generate(userPrompt: prompt, maxTokens: maxTok)
-            guard let parsed = HaSNerPrompt.parseJSONObject(primary.text) else {
-                lastError = "NER output is not a JSON object"
-                return []
-            }
-            lastError = nil
-            return await finishAnalyze(parsed: parsed, labelToID: labelToID, key: key)
-        } catch {
-            lastError = error.localizedDescription
-            return []
+        let primary = try engine.generate(userPrompt: prompt, maxTokens: maxTok)
+        guard let parsed = HaSNerPrompt.parseJSONObject(primary.text) else {
+            throw NSError(domain: "OcrHasNer", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "NER output is not a JSON object"])
         }
+        try Task.checkCancellation()
+        return try await finishAnalyze(parsed: parsed, labelToID: labelToID, key: key)
     }
 
-    private func finishAnalyze(parsed: [String: [String]], labelToID: [String: String], key: String) async -> [(type: String, text: String)] {
+    private func finishAnalyze(parsed: [String: [String]], labelToID: [String: String], key: String) async throws -> [(type: String, text: String)] {
 
         // Bridge pass: reconstruct visual lines from adjacent OCR blocks (short CJK
         // prefix bridging). For full-line corpus this yields nothing; skipped when empty.
@@ -197,6 +212,7 @@ public final class OcrHasNerService: @unchecked Sendable {
         let amountLabel = "数值"
         var splitEntities: [(type: String, text: String)] = []
         for i in entities.indices where entities[i].type == "AMOUNT" {
+            try Task.checkCancellation()
             let original = entities[i].text
             guard !original.isEmpty else { continue }
             let akey = cacheKey(original, [amountLabel])

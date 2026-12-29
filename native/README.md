@@ -4,6 +4,14 @@
 > PDFium 内容级 PDF 脱敏、llama.cpp 进程内 HaS NER、纯 Swift DOCX/图片处理。
 > 运行时**不依赖** Python / Node / Docker / Homebrew 服务，**不监听端口**。
 
+## Mac 上的复核流程
+
+- 支持 Apple Silicon，部署目标 macOS 14 起。构建需要 Swift 6 工具链、CMake 和 Git。第三方二进制使用 arm64。
+- 单文件选择扫描 PDF 或图片后，按页查看标注。用 ⌥← / ⌥→ 翻页。右侧“选中列表”和“取消列表选择”只作用于当前列表，顶部计数覆盖全篇。相同文字在一页中出现多次时，一条记录可控制多个矩形。
+- 签字、印章、竖排文字等可能漏检。在“手动框选”模式中拖动鼠标补框，点“完成框选”结束。可撤销、重做，也可在右侧取消单个矩形。投标保留名单不会移除手动框。
+- B 切换黑框示意。实际效果由右侧的马赛克、涂黑或模糊决定。对需要完全遮盖的内容建议选涂黑。先在结果页逐页对照，再保存。图片输出为 PNG。批量导出没有手动补框步骤。
+- 按可用设备的物理内存限制同时处理的页数。小于 12 GiB 为 1 页，12 至不足 32 GiB 为 2 页，其余为 3 页。文本识别共享一个 8192 token 上下文。扫描 PDF 逐页重建，单张渲染缓冲区上限为 256 MiB。
+
 ## 构建
 
 ```bash
@@ -14,17 +22,17 @@ bash native/scripts/fetch_llama.sh        # llama.cpp v1.2.0 静态库 (GGML_OPE
 
 # 2. 转换并编译 Core ML 模型（backend/models/vision → .mlpackage → .mlmodelc）
 #    权重不入库：先确保 backend/models/vision/ 下已有
-#    doc_orientation/inference.onnx、signature_yolo11n.pt、yolov8s-worldv2.pt
-#    （缺失先跑 python backend/scripts/download_mac_vision_models.py，yolov8s-worldv2.pt 需另取）
+#    doc_orientation/inference.onnx、signature_yolo11n.pt。可选 YOLOWorld 需单独准备。
+#    若已具备编译好的模型，可直接放到 native/models/vision/compiled/ 并跳过转换。
 #    转换脚本需要 Python 环境（coremltools/onnx/onnx2torch/onnxslim/torch/ultralytics，
 #    建法见 docs/native/spikes/coreml-conversion.md §0）；已编译过的直接跳过本步。
-python native/scripts/convert_coreml_models.py   # 首次或模型更新时
-bash native/scripts/compile-models.sh
+python "native/scripts/convert_coreml_models.py" --only orientation --only signature
+bash "native/scripts/compile-models.sh"   # 无完整 Xcode 时使用系统 Core ML 接口
 
-# 3. 构建 .app（ad-hoc 签名，本地分发）
-bash native/scripts/build-app.sh            # → native/build/RedactionEverything.app
-# 可选把模型打入 bundle（默认从 backend/models 读取）：
-bash native/scripts/build-app.sh --with-models
+# 3. 按需二选一。默认输出 native/build/RedactionEverything.app，保留已有包。
+bash "native/scripts/build-app.sh"
+# 打入 HaS（优先 Q8_0，其次 Q4）及 PP-DocLayoutV3 的 onnx 和 data 文件
+APP_OUTPUT="$PWD/native/build/RedactionEverything-Offline.app" bash "native/scripts/build-app.sh" --with-models
 ```
 
 ## 运行
@@ -36,9 +44,9 @@ native/build/RedactionEverything.app/Contents/MacOS/RedactionApp native/corpus/t
 REDACTION_AUTOREDACT=1 native/build/RedactionEverything.app/Contents/MacOS/RedactionApp native/corpus/scanned_10p.pdf
 ```
 
-## 分发说明（Scheme B：模型不随 App 打包）
+## 离线模型与首次运行
 
-发布用的 `.app`（~104MB）不含大模型权重。首次启动如未找到模型，会弹出「首次运行：需要准备大模型」窗口：
+`--with-models` 从仓库的 `backend/models/has` 和 `backend/models/vision/pp_doclayoutv3` 复制权重。两种构建都会复制已编译的 Core ML 模型。默认不带 HaS 和版面模型的构建在找不到 HaS 时会提示准备模型。
 
 - **一键下载**（约 520MB）：HaS 4.0 0.6B NER（Q4，397MB，必需）+ PP-DocLayoutV3（ONNX + data，142MB，可选）
 - **选择已有模型目录…**：指向已放好模型文件的文件夹
@@ -46,7 +54,7 @@ REDACTION_AUTOREDACT=1 native/build/RedactionEverything.app/Contents/MacOS/Redac
 
 模型默认存放于 `~/Library/Application Support/RedactionEverything/models/`（可在 设置 → 模型管理 更换目录/重新下载）。
 下载走 `hf-mirror.com`，失败回退 `huggingface.co`；完成后按 SHA-256 校验（目录见 `native/Sources/RedactionCore/ModelStore.swift`）。
-内置（已打包，无需下载）：Apple Vision OCR + Core ML 3 个视觉模型（方向/签名/YOLOWorld）。
+Apple Vision OCR 由系统提供。文档默认使用方向与签字两种 Core ML 模型，YOLOWorld 为可选项。相关版本与声明见 [MODEL-SOURCES.md](MODEL-SOURCES.md)。
 
 模型路径解析优先级：`$REDACTION_NER_MODEL` → 模型目录（含别名 `has_4.0_0.6B.Q8_0.gguf`/`has_4.0_0.6B.gguf`）→ bundle `Contents/Resources/models/...`（`--with-models` 构建时）→ 仓库 `backend/models/...`（开发）。
 
@@ -60,7 +68,9 @@ native/.build/debug/redactctl --help   # 子命令: parse/golden/redact/ocr/ner/
 ## 测试
 
 ```bash
-cd native && swift test
+# 从仓库根目录运行，兼容 Xcode 16+ 和带 Swift Testing 的 Command Line Tools
+bash "native/scripts/test.sh"
+bash "native/scripts/test.sh" -c release
 ```
 
 ## 公证说明（非 App Store 本地分发）

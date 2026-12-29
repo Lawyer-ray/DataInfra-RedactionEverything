@@ -27,7 +27,9 @@ import os
 import re
 import sys
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -45,6 +47,7 @@ DEFAULT_DEVICE = os.environ.get("MAC_VISUAL_DEVICE", "mps").strip().lower() or "
 DEFAULT_MAX_SIDE = int(os.environ.get("LOCATE_ANYTHING_MAX_IMAGE_SIDE", "1280"))
 DEFAULT_CONF = float(os.environ.get("MAC_VISUAL_DEFAULT_CONF", "0.18"))
 DEFAULT_USE_HALF = os.environ.get("MAC_VISUAL_HALF", "1").strip().lower() not in {"0", "false", "no", "off"}
+MAX_PROMPT_SETS = 32
 DEDUPE_IOU_THRESHOLD = 0.50
 DEDUPE_CONTAINMENT_THRESHOLD = 0.78
 MAC_VISION_FACE_ENABLED = os.environ.get("MAC_VISION_FACE_ENABLED", "1").strip().lower() not in {"0", "false", "no", "off"}
@@ -339,6 +342,9 @@ def _vision_rect_to_top_left(origin_x: float, origin_y: float, width: float, hei
 _VISION_FRAMEWORKS: tuple[Any, Any, Any] | None = None
 _VISION_IMPORT_ERROR: str | None = None
 _LAYOUT_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mac-doclayout")
+# YOLOWorld mutates its class embeddings. A cancelled asyncio task can release
+# an asyncio.Lock while the prediction thread is still using those embeddings.
+_MODEL_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mac-visual")
 
 
 def _get_vision_frameworks() -> tuple[Any, Any, Any] | None:
@@ -364,6 +370,22 @@ def _get_vision_frameworks() -> tuple[Any, Any, Any] | None:
 
 
 def _pil_to_cgimage(image: Image.Image, quartz: Any) -> Any:
+    """Bridge decoded RGB bytes directly, retaining ImageIO for profiled images."""
+    if image.mode == "RGB" and not image.info.get("icc_profile"):
+        try:
+            provider = quartz.CGDataProviderCreateWithCFData(image.tobytes())
+            color_space = quartz.CGColorSpaceCreateWithName(quartz.kCGColorSpaceSRGB)
+            if provider is not None and color_space is not None:
+                cg_image = quartz.CGImageCreate(
+                    image.width, image.height, 8, 24, image.width * 3, color_space,
+                    quartz.kCGImageAlphaNone, provider, None, False, quartz.kCGRenderingIntentDefault,
+                )
+                if cg_image is not None:
+                    return cg_image
+        except (AttributeError, TypeError, ValueError):
+            # Older PyObjC bridges may refuse a bytes object as CFData.
+            pass
+
     from Foundation import NSData
 
     buf = BytesIO()
@@ -386,138 +408,82 @@ def _vision_confidence(observation: Any, default: float = 0.85) -> float:
         return default
 
 
-def _detect_faces_vision(image: Image.Image) -> list[dict[str, Any]]:
-    if not MAC_VISION_FACE_ENABLED:
-        return []
-    frameworks = _get_vision_frameworks()
-    if frameworks is None:
-        return []
-    objc, Quartz, Vision = frameworks
-    boxes: list[dict[str, Any]] = []
-    try:
-        with objc.autorelease_pool():
-            cg_image = _pil_to_cgimage(image, Quartz)
-            request = Vision.VNDetectFaceRectanglesRequest.alloc().init()
-            handler = Vision.VNImageRequestHandler.alloc().initWithCGImage_options_(cg_image, None)
-            ok, err = handler.performRequests_error_([request], None)
-            if not ok:
-                print(f"[MacVisual] Apple Vision face request failed: {err}", flush=True)
-                return []
-            for obs in request.results() or []:
-                bbox = obs.boundingBox()
-                x, y, w, h = _vision_rect_to_top_left(
-                    float(bbox.origin.x),
-                    float(bbox.origin.y),
-                    float(bbox.size.width),
-                    float(bbox.size.height),
-                )
-                if w <= 1e-4 or h <= 1e-4:
-                    continue
-                boxes.append(
-                    {
+class _VisionFrame:
+    """One lazily bridged CGImage per page, released with the current request."""
+
+    def __init__(self, image: Image.Image) -> None:
+        self.image = image
+        self.size = image.size
+        self.cg_image: Any = None
+        self.failed = False
+
+    def boxes(self, request_name: str, default_conf: float) -> list[dict[str, Any]]:
+        frameworks = _get_vision_frameworks()
+        if frameworks is None:
+            self.failed = True
+            return []
+        objc, quartz, vision = frameworks
+        request_cls = getattr(vision, request_name, None)
+        if request_cls is None:
+            self.failed = True
+            return []
+        boxes: list[dict[str, Any]] = []
+        try:
+            with objc.autorelease_pool():
+                if self.cg_image is None:
+                    self.cg_image = _pil_to_cgimage(self.image, quartz)
+                request = request_cls.alloc().init()
+                if request_name == "VNDetectRectanglesRequest":
+                    request.setMaximumObservations_(8)
+                    request.setMinimumConfidence_(0.5)
+                    request.setMinimumAspectRatio_(0.2)
+                    request.setMaximumAspectRatio_(5.0)
+                    request.setQuadratureTolerance_(20.0)
+                    request.setMinimumSize_(0.08)
+                handler = vision.VNImageRequestHandler.alloc().initWithCGImage_options_(self.cg_image, None)
+                ok, err = handler.performRequests_error_([request], None)
+                if not ok:
+                    self.failed = True
+                    print(f"[MacVisual] {request_name} failed: {err}", flush=True)
+                    return []
+                for obs in request.results() or []:
+                    bbox = obs.boundingBox()
+                    x, y, w, h = _vision_rect_to_top_left(
+                        bbox.origin.x, bbox.origin.y, bbox.size.width, bbox.size.height,
+                    )
+                    if w <= 1e-4 or h <= 1e-4:
+                        continue
+                    box: dict[str, Any] = {
                         "x": round(x, 6),
                         "y": round(y, 6),
                         "width": round(w, 6),
                         "height": round(h, 6),
-                        "confidence": round(_vision_confidence(obs, 0.9), 4),
+                        "confidence": round(_vision_confidence(obs, default_conf), 4),
                     }
-                )
-    except Exception as exc:
-        print(f"[MacVisual] Apple Vision face detection failed: {exc}", flush=True)
-        return []
-    return boxes
+                    if request_name == "VNDetectBarcodesRequest":
+                        box["kind"] = _barcode_kind(obs.symbology())
+                    boxes.append(box)
+        except Exception as exc:
+            self.failed = True
+            print(f"[MacVisual] {request_name} failed: {exc}", flush=True)
+            return []
+        return boxes
 
 
-def _detect_barcodes_vision(image: Image.Image) -> list[dict[str, Any]]:
-    if not MAC_VISION_BARCODE_ENABLED:
-        return []
-    frameworks = _get_vision_frameworks()
-    if frameworks is None:
-        return []
-    objc, Quartz, Vision = frameworks
-    boxes: list[dict[str, Any]] = []
-    try:
-        with objc.autorelease_pool():
-            cg_image = _pil_to_cgimage(image, Quartz)
-            request = Vision.VNDetectBarcodesRequest.alloc().init()
-            handler = Vision.VNImageRequestHandler.alloc().initWithCGImage_options_(cg_image, None)
-            ok, err = handler.performRequests_error_([request], None)
-            if not ok:
-                print(f"[MacVisual] Apple Vision barcode request failed: {err}", flush=True)
-                return []
-            for obs in request.results() or []:
-                bbox = obs.boundingBox()
-                x, y, w, h = _vision_rect_to_top_left(
-                    float(bbox.origin.x),
-                    float(bbox.origin.y),
-                    float(bbox.size.width),
-                    float(bbox.size.height),
-                )
-                if w <= 1e-4 or h <= 1e-4:
-                    continue
-                boxes.append(
-                    {
-                        "x": round(x, 6),
-                        "y": round(y, 6),
-                        "width": round(w, 6),
-                        "height": round(h, 6),
-                        "confidence": round(_vision_confidence(obs, 0.92), 4),
-                        "kind": _barcode_kind(obs.symbology()),
-                    }
-                )
-    except Exception as exc:
-        print(f"[MacVisual] Apple Vision barcode detection failed: {exc}", flush=True)
-        return []
-    return boxes
+def _detect_faces_vision(frame: _VisionFrame) -> list[dict[str, Any]]:
+    return frame.boxes("VNDetectFaceRectanglesRequest", 0.9) if MAC_VISION_FACE_ENABLED else []
 
 
-def _detect_card_rectangles_vision(image: Image.Image) -> list[dict[str, Any]]:
-    """Secondary card proposals from Apple Vision rectangle detection (finds both cards on an ID photocopy)."""
-    if not MAC_VISION_DOCSEG_ENABLED:
-        return []
-    frameworks = _get_vision_frameworks()
-    if frameworks is None:
-        return []
-    objc, Quartz, Vision = frameworks
-    boxes: list[dict[str, Any]] = []
-    try:
-        with objc.autorelease_pool():
-            cg_image = _pil_to_cgimage(image, Quartz)
-            request = Vision.VNDetectRectanglesRequest.alloc().init()
-            request.setMaximumObservations_(8)
-            request.setMinimumConfidence_(0.5)
-            request.setMinimumAspectRatio_(0.2)
-            request.setMaximumAspectRatio_(5.0)
-            request.setQuadratureTolerance_(20.0)
-            request.setMinimumSize_(0.08)
-            handler = Vision.VNImageRequestHandler.alloc().initWithCGImage_options_(cg_image, None)
-            ok, err = handler.performRequests_error_([request], None)
-            if not ok:
-                print(f"[MacVisual] Apple Vision rectangle proposal failed: {err}", flush=True)
-                return []
-            for obs in request.results() or []:
-                bbox = obs.boundingBox()
-                x, y, w, h = _vision_rect_to_top_left(
-                    float(bbox.origin.x),
-                    float(bbox.origin.y),
-                    float(bbox.size.width),
-                    float(bbox.size.height),
-                )
-                if w <= 1e-4 or h <= 1e-4:
-                    continue
-                boxes.append(
-                    {
-                        "x": round(x, 6),
-                        "y": round(y, 6),
-                        "width": round(w, 6),
-                        "height": round(h, 6),
-                        "confidence": round(_vision_confidence(obs, 0.9), 4),
-                    }
-                )
-    except Exception as exc:
-        print(f"[MacVisual] Apple Vision rectangle proposal failed: {exc}", flush=True)
-        return []
-    return boxes
+def _detect_barcodes_vision(frame: _VisionFrame) -> list[dict[str, Any]]:
+    return frame.boxes("VNDetectBarcodesRequest", 0.92) if MAC_VISION_BARCODE_ENABLED else []
+
+
+def _detect_card_rectangles_vision(frame: _VisionFrame) -> list[dict[str, Any]]:
+    return frame.boxes("VNDetectRectanglesRequest", 0.9) if MAC_VISION_DOCSEG_ENABLED else []
+
+
+def _detect_document_segmentation_vision(frame: _VisionFrame) -> list[dict[str, Any]]:
+    return frame.boxes("VNDetectDocumentSegmentationRequest", 0.85) if MAC_VISION_DOCSEG_ENABLED else []
 
 
 def _classify_card_category(lines: list[dict[str, Any]]) -> str | None:
@@ -683,55 +649,9 @@ def _bank_card_signature_strip_box(
     return strip
 
 
-def _detect_document_segmentation_vision(image: Image.Image) -> list[dict[str, Any]]:
-    """Card/document quadrilaterals from Apple Vision's document segmentation."""
-    if not MAC_VISION_DOCSEG_ENABLED:
-        return []
-    frameworks = _get_vision_frameworks()
-    if frameworks is None:
-        return []
-    objc, Quartz, Vision = frameworks
-    request_cls = getattr(Vision, "VNDetectDocumentSegmentationRequest", None)
-    if request_cls is None:
-        return []
-    boxes: list[dict[str, Any]] = []
-    try:
-        with objc.autorelease_pool():
-            cg_image = _pil_to_cgimage(image, Quartz)
-            request = request_cls.alloc().init()
-            handler = Vision.VNImageRequestHandler.alloc().initWithCGImage_options_(cg_image, None)
-            ok, err = handler.performRequests_error_([request], None)
-            if not ok:
-                print(f"[MacVisual] Apple Vision document segmentation failed: {err}", flush=True)
-                return []
-            for obs in request.results() or []:
-                bbox = obs.boundingBox()
-                x, y, w, h = _vision_rect_to_top_left(
-                    float(bbox.origin.x),
-                    float(bbox.origin.y),
-                    float(bbox.size.width),
-                    float(bbox.size.height),
-                )
-                if w <= 1e-4 or h <= 1e-4:
-                    continue
-                boxes.append(
-                    {
-                        "x": round(x, 6),
-                        "y": round(y, 6),
-                        "width": round(w, 6),
-                        "height": round(h, 6),
-                        "confidence": round(_vision_confidence(obs, 0.85), 4),
-                    }
-                )
-    except Exception as exc:
-        print(f"[MacVisual] Apple Vision document segmentation failed: {exc}", flush=True)
-        return []
-    return boxes
-
-
 def _decode_b64_image(data: str) -> Image.Image:
     raw = str(data or "").strip()
-    if raw.lower().startswith("data:") and "," in raw:
+    if raw[:5].lower() == "data:" and "," in raw:
         raw = raw.split(",", 1)[1]
     try:
         image_bytes = base64.b64decode(raw, validate=False)
@@ -803,6 +723,9 @@ def _detect_red_seals(bgr: np.ndarray) -> list[dict[str, Any]]:
     mask2 = cv2.inRange(hsv, np.array([165, 75, 55]), np.array([180, 255, 255]))
     mask = cv2.bitwise_or(mask1, mask2)
 
+    if not cv2.countNonZero(mask):
+        return []
+
     # Dilate slightly so circular seal ring & inner star merge into one contour
     k_size = max(5, int(min(width, height) * 0.014) | 1)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_size, k_size))
@@ -856,6 +779,20 @@ def _detect_red_seals(bgr: np.ndarray) -> list[dict[str, Any]]:
             }
         )
     return boxes
+
+
+def _original_box(box: dict[str, Any], rotation_deg: int) -> dict[str, Any]:
+    """Return detections in the input page's frame after a CCW correction."""
+    x, y, w, h = box["x"], box["y"], box["width"], box["height"]
+    right = max(0.0, 1.0 - (x + w))
+    bottom = max(0.0, 1.0 - (y + h))
+    if rotation_deg == 90:
+        x, y, w, h = bottom, x, h, w
+    elif rotation_deg == 180:
+        x, y = right, bottom
+    elif rotation_deg == 270:
+        x, y, w, h = y, right, h, w
+    return {**box, "x": x, "y": y, "width": w, "height": h}
 
 
 def _box_iou(a: dict[str, Any], b: dict[str, Any]) -> float:
@@ -933,9 +870,9 @@ def _description_for_type_id(prompt: str, type_id: str) -> str:
     return type_id.replace("_", " ")
 
 
-def _find_first_user_image_and_text(messages: list[dict[str, Any]]) -> tuple[Image.Image, str]:
+def _find_first_user_image_and_text(messages: list[dict[str, Any]]) -> tuple[str, str]:
     prompt_parts: list[str] = []
-    image: Image.Image | None = None
+    image: str | None = None
     for message in messages:
         content = message.get("content")
         if isinstance(content, str):
@@ -951,7 +888,7 @@ def _find_first_user_image_and_text(messages: list[dict[str, Any]]) -> tuple[Ima
             elif item.get("type") == "image_url" and image is None:
                 image_url = item.get("image_url") or {}
                 url = image_url.get("url") if isinstance(image_url, dict) else image_url
-                image = _decode_b64_image(str(url or ""))
+                image = str(url or "")
     if image is None:
         raise HTTPException(status_code=400, detail="No image_url found in messages")
     return image, "\n".join(part for part in prompt_parts if part)
@@ -988,9 +925,11 @@ class MacVisualService:
         self.device: str = ""
         self.gpu_available: bool = False
         self.ready: bool = False
-        self.lock = asyncio.Lock()
+        # Overlap the next decode with the current prediction without keeping
+        # every queued page as an uncompressed bitmap in unified memory.
+        self._page_slots = asyncio.Semaphore(2)
         self._active_classes: tuple[str, ...] = ()
-        self._txt_feats_cache: dict[tuple[str, ...], Any] = {}
+        self._txt_feats_cache: OrderedDict[tuple[str, ...], Any] = OrderedDict()
         self._detect_count: int = 0
         self._use_half: bool = False
         self.layout_detector: Any = None
@@ -1018,6 +957,10 @@ class MacVisualService:
         if key not in self._txt_feats_cache:
             feats = self.model.model.get_text_pe(list(prompts), cache_clip_model=True).detach().cpu()
             self._txt_feats_cache[key] = feats
+            if len(self._txt_feats_cache) > MAX_PROMPT_SETS:
+                self._txt_feats_cache.popitem(last=False)
+        else:
+            self._txt_feats_cache.move_to_end(key)
         feats = self._txt_feats_cache[key]
         names_dict = {i: p for i, p in enumerate(prompts)}
 
@@ -1037,7 +980,7 @@ class MacVisualService:
                 inner_dev, inner_dtype = inner_param.device, inner_param.dtype
             except StopIteration:
                 inner_dev, inner_dtype = model_dev, model_dtype
-            if hasattr(inner, "txt_feats"):
+            if inner is not self.model.model and hasattr(inner, "txt_feats"):
                 inner.txt_feats = feats.to(device=inner_dev, dtype=inner_dtype)
             if hasattr(inner, "model") and hasattr(inner.model[-1], "nc"):
                 inner.model[-1].nc = len(prompts)
@@ -1229,24 +1172,15 @@ class MacVisualService:
             return
         if _get_vision_frameworks() is None:
             return
-        dummy = Image.new("RGB", (64, 64), color="white")
+        dummy = _VisionFrame(Image.new("RGB", (64, 64), color="white"))
         started = time.perf_counter()
         if MAC_VISION_FACE_ENABLED:
             _detect_faces_vision(dummy)
         if MAC_VISION_BARCODE_ENABLED:
             _detect_barcodes_vision(dummy)
-        self.apple_vision_ready = True
-        print(f"[MacVisual] Apple Vision face/barcode detectors warm in {time.perf_counter() - started:.2f}s", flush=True)
-
-    def _detect_layout_seals(self, image: Image.Image) -> list[dict[str, Any]]:
-        detector = self.layout_detector
-        if detector is None or not getattr(detector, "ready", False):
-            return []
-        try:
-            return detector.detect_seals(image)
-        except Exception as exc:
-            print(f"[MacLayout] PP-DocLayoutV3 seal detection failed: {exc}", flush=True)
-            return []
+        self.apple_vision_ready = not dummy.failed
+        if self.apple_vision_ready:
+            print(f"[MacVisual] Apple Vision face/barcode detectors warm in {time.perf_counter() - started:.2f}s", flush=True)
 
     def _trim_cache(self) -> None:
         try:
@@ -1259,6 +1193,22 @@ class MacVisualService:
                 torch.cuda.empty_cache()
         except Exception:
             pass
+
+    async def detect_page(
+        self,
+        encoded: str,
+        targets: list[tuple[str, str]],
+        conf: float,
+        max_image_side: int,
+        features: dict[str, bool] | None,
+    ) -> list[dict[str, Any]]:
+        async with self._page_slots:
+            image = await asyncio.to_thread(_decode_b64_image, encoded)
+            if not targets:
+                return []
+            return await asyncio.get_running_loop().run_in_executor(
+                _MODEL_EXECUTOR, self._detect_sync, image, targets, conf, max_image_side, features,
+            )
 
     def _detect_sync(
         self,
@@ -1281,15 +1231,17 @@ class MacVisualService:
         feature_barcode = features.get("barcode_vision", True)
 
         infer_img = _resize_for_inference(image, max_image_side)
+        rotation_deg = 0
         if (
             feature_orientation
             and self.orientation_classifier is not None
             and getattr(self.orientation_classifier, "ready", False)
         ):
             try:
-                rotation_deg, rotation_conf = self.orientation_classifier.predict_rotation(infer_img)
-                if rotation_deg:
-                    infer_img = infer_img.rotate(rotation_deg, expand=True)
+                angle, rotation_conf = self.orientation_classifier.predict_rotation(infer_img)
+                if angle in (90, 180, 270):
+                    infer_img = infer_img.rotate(angle, expand=True)
+                    rotation_deg = angle
                     print(
                         f"[MacVisual] auto-rotated page by {rotation_deg}° CCW (conf={rotation_conf:.2f})",
                         flush=True,
@@ -1297,18 +1249,6 @@ class MacVisualService:
             except Exception as exc:
                 print(f"[MacOrient] orientation probe failed: {exc}", flush=True)
         width, height = infer_img.size
-        needs_bgr = any(
-            _is_qr_query(query_text)
-            or _is_qr_query(echo_cat)
-            or _is_seal_query(query_text)
-            or _is_seal_query(echo_cat)
-            for echo_cat, query_text in targets
-        )
-        bgr: np.ndarray | None = None
-        if needs_bgr:
-            rgb = np.asarray(infer_img)
-            bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-
         results_out: list[dict[str, Any]] = []
         prompt_to_categories: dict[str, list[str]] = {}
         ordered_prompts: list[str] = []
@@ -1316,7 +1256,6 @@ class MacVisualService:
         need_face = any(_is_face_query(q) or _is_face_query(c) for c, q in targets)
         need_qr = any(_is_qr_query(q) or _is_qr_query(c) for c, q in targets)
         need_barcode = any(_is_barcode_query(q) or _is_barcode_query(c) for c, q in targets)
-        need_seal = any(_is_seal_query(q) or _is_seal_query(c) for c, q in targets)
         need_signature = any(_is_signature_query(q) or _is_signature_query(c) for c, q in targets)
         card_targets = [
             (echo_cat, card_cat)
@@ -1328,6 +1267,7 @@ class MacVisualService:
             for echo_cat, query_text in targets
             if _is_seal_query(query_text) or _is_seal_query(echo_cat)
         }
+        need_seal = bool(seal_categories)
         layout_ready = (
             self.layout_detector is not None and getattr(self.layout_detector, "ready", False)
         )
@@ -1335,18 +1275,17 @@ class MacVisualService:
         # PP-DocLayoutV3 runs on CPU; overlap it with the Vision + MPS YOLOWorld passes.
         layout_future = None
         if need_seal and use_layout:
-            layout_future = _LAYOUT_EXECUTOR.submit(self._detect_layout_seals, infer_img)
-        face_boxes = _detect_faces_vision(infer_img) if need_face and feature_face else []
+            layout_future = _LAYOUT_EXECUTOR.submit(self.layout_detector.detect_seals, infer_img)
+        frame = _VisionFrame(infer_img)
+        face_boxes = _detect_faces_vision(frame) if need_face and feature_face else []
         barcode_boxes = (
-            _detect_barcodes_vision(infer_img)
+            _detect_barcodes_vision(frame)
             if (need_qr or need_barcode) and feature_barcode
             else []
         )
         card_proposal_meta: list[tuple[dict[str, Any], str | None, list[dict[str, Any]]]] = []
         if card_targets and feature_card_docseg:
-            raw_props = _detect_document_segmentation_vision(
-                infer_img
-            ) + _detect_card_rectangles_vision(infer_img)
+            raw_props = _detect_document_segmentation_vision(frame) + _detect_card_rectangles_vision(frame)
             filtered_props: list[dict[str, Any]] = []
             for raw_box in raw_props:
                 area = float(raw_box.get("width", 0.0)) * float(raw_box.get("height", 0.0))
@@ -1381,6 +1320,8 @@ class MacVisualService:
                 if category is None and len(requested_card_cats) == 1:
                     category = next(iter(requested_card_cats))
                 card_proposal_meta.append((box, category, lines))
+        # The CGImage is no longer needed during the MPS passes.
+        del frame
         card_region_boxes = [box for box, _category, _lines in card_proposal_meta]
         raw_signature_boxes = (
             [
@@ -1405,11 +1346,21 @@ class MacVisualService:
                 if strip is not None:
                     signature_boxes.append(strip)
 
+        # Aliases and custom labels can refer to the same detector.
+        qr_boxes: list[dict[str, Any]] = []
+        opencv_seals: list[dict[str, Any]] = []
+        if need_qr or need_seal:
+            bgr = cv2.cvtColor(np.asarray(infer_img), cv2.COLOR_RGB2BGR)
+            if need_qr:
+                qr_boxes = _detect_qr_codes(bgr)
+            if need_seal:
+                opencv_seals = _detect_red_seals(bgr)
+            del bgr
+
         for echo_cat, query_text in targets:
             want_face = _is_face_query(query_text) or _is_face_query(echo_cat)
             want_qr = _is_qr_query(query_text) or _is_qr_query(echo_cat)
             want_barcode = _is_barcode_query(query_text) or _is_barcode_query(echo_cat)
-            want_seal = _is_seal_query(query_text) or _is_seal_query(echo_cat)
             want_signature = _is_signature_query(query_text) or _is_signature_query(echo_cat)
             card_cat = _card_category(query_text) or _card_category(echo_cat)
 
@@ -1435,23 +1386,9 @@ class MacVisualService:
                     if aspect_lo <= aspect <= aspect_hi:
                         candidate = {k: v for k, v in box.items() if k != "category"}
                         results_out.append({**candidate, "category": echo_cat})
-            if bgr is not None:
-                if want_qr:
-                    for box in _detect_qr_codes(bgr):
-                        results_out.append({**box, "category": echo_cat})
-                if want_seal:
-                    opencv_seals = _detect_red_seals(bgr)
-                    if use_layout:
-                        # PP-DocLayoutV3 owns interior seals; OpenCV only supplements edge/binding slivers.
-                        opencv_seals = [
-                            box for box in opencv_seals if _is_edge_binding_seal(box, width, height)
-                        ]
-                    else:
-                        opencv_seals = [
-                            box for box in opencv_seals if _is_plausible_seal_box(box, width, height)
-                        ]
-                    for box in opencv_seals:
-                        results_out.append({**box, "category": echo_cat})
+            if want_qr:
+                for box in qr_boxes:
+                    results_out.append({**box, "category": echo_cat})
 
             for prompt in _prompts_for_query(query_text):
                 if prompt not in prompt_to_categories:
@@ -1511,36 +1448,42 @@ class MacVisualService:
         self._detect_count += 1
         if self._detect_count % 32 == 0:
             self._trim_cache()
-        layout_seals: list[dict[str, Any]] = []
+        layout_seals = None
         if layout_future is not None:
             try:
                 layout_seals = layout_future.result()
             except Exception as exc:
-                print(f"[MacLayout] PP-DocLayoutV3 future failed: {exc}", flush=True)
-                layout_seals = []
-            valid_layout_seals = [
-                box for box in layout_seals if _is_plausible_seal_box(box, width, height)
-            ]
-            if valid_layout_seals and seal_categories:
-                for box in valid_layout_seals:
-                    for echo_cat in seal_categories:
-                        results_out.append({**box, "category": echo_cat})
+                print(f"[MacLayout] PP-DocLayoutV3 failed, using OpenCV: {exc}", flush=True)
+        if need_seal:
+            # A successful layout pass owns the interior. On an exception,
+            # retain all plausible red seals rather than just edge slivers.
+            keep_red = _is_edge_binding_seal if layout_seals is not None else _is_plausible_seal_box
+            seals = [b for b in opencv_seals if keep_red(b, width, height)]
+            seals.extend(b for b in layout_seals or [] if _is_plausible_seal_box(b, width, height))
+            for box in seals:
+                for echo_cat in seal_categories:
+                    results_out.append({**box, "category": echo_cat})
+        if rotation_deg:
+            results_out = [_original_box(box, rotation_deg) for box in results_out]
         return _dedupe_boxes(results_out)
 
 
 service = MacVisualService()
-app = FastAPI(title="Mac Visual Features Adapter (YOLOWorld MPS)", version="1.0.0")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    await asyncio.get_running_loop().run_in_executor(_MODEL_EXECUTOR, service.load)
+    yield
+
+
+app = FastAPI(title="Mac Visual Features Adapter (YOLOWorld MPS)", version="1.0.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type", "Authorization"],
 )
-
-
-@app.on_event("startup")
-async def startup() -> None:
-    await asyncio.to_thread(service.load)
 
 
 @app.get("/health")
@@ -1556,7 +1499,7 @@ async def health() -> dict[str, Any]:
         "gpu_available": service.gpu_available,
         "device": service.device or service.requested_device or "unknown",
         "gpu_only_mode": runtime_mode == "gpu",
-        "cpu_fallback_risk": False,
+        "cpu_fallback_risk": service.ready and service.device == "cpu" and service.requested_device in {"mps", "cuda"},
         "max_image_side": DEFAULT_MAX_SIDE,
         "supports_concurrent_pages": True,
         "apple_vision_ready": service.apple_vision_ready,
@@ -1574,7 +1517,6 @@ async def models() -> dict[str, Any]:
 
 @app.post("/detect")
 async def detect(req: DetectRequest) -> dict[str, Any]:
-    image = await asyncio.to_thread(_decode_b64_image, req.image_base64)
     raw_categories = [str(item).strip() for item in (req.categories or []) if str(item or "").strip()]
     targets: list[tuple[str, str]] = []
     seen: set[str] = set()
@@ -1584,20 +1526,11 @@ async def detect(req: DetectRequest) -> dict[str, Any]:
             continue
         seen.add(norm)
         targets.append((norm, raw))
-    if not targets:
-        return {"boxes": [], "elapsed": 0.0, "model": MODEL_NAME}
-
     start = time.perf_counter()
-    async with service.lock:
-        boxes = await asyncio.to_thread(
-            service._detect_sync,
-            image,
-            targets,
-            req.conf if req.conf is not None else DEFAULT_CONF,
-            req.max_image_side or DEFAULT_MAX_SIDE,
-            req.features,
-        )
-    elapsed = time.perf_counter() - start
+    boxes = await service.detect_page(
+        req.image_base64, targets, req.conf, req.max_image_side or DEFAULT_MAX_SIDE, req.features,
+    )
+    elapsed = time.perf_counter() - start if targets else 0.0
     print(f"[MacVisual] detect categories={[t[0] for t in targets]} boxes={len(boxes)} elapsed={elapsed:.2f}s", flush=True)
     return {"boxes": boxes, "elapsed": elapsed, "model": MODEL_NAME}
 
@@ -1641,10 +1574,7 @@ async def chat_completions(req: ChatCompletionRequest) -> dict[str, Any]:
         # Free-form grounding prompt (e.g. warmup_models.py)
         targets = [("object", _free_form_description(prompt))]
 
-    async with service.lock:
-        boxes = await asyncio.to_thread(
-            service._detect_sync, image, targets, DEFAULT_CONF, DEFAULT_MAX_SIDE, req.features
-        )
+    boxes = await service.detect_page(image, targets, DEFAULT_CONF, DEFAULT_MAX_SIDE, req.features)
 
     if wants_json:
         objects = [

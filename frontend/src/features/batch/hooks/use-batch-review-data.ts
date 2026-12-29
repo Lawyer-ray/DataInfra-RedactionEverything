@@ -67,19 +67,22 @@ export interface ReviewDataState {
   rerunCurrentItemRecognition: () => Promise<void>;
   rerunRecognitionLoading: boolean;
   reviewImagePreviewLoading: boolean;
+  reviewOriginal: ReturnType<typeof useReviewOrigImage>;
+  reviewMaskedImage: string;
 }
 
 export function useBatchReviewData(deps: ReviewDataDeps): ReviewDataState {
-  useReviewOrigImage(deps);
+  const reviewOriginal = useReviewOrigImage(deps);
   const { loadReviewData } = useReviewDraft(deps);
   const { rerunCurrentItemRecognition, rerunRecognitionLoading } = useReviewRerun(deps);
   useReviewTextPreviewMap(deps);
-  const { reviewImagePreviewLoading } = useReviewImagePreview(deps);
+  const preview = useReviewImagePreview(deps);
 
   return {
     loadReviewData,
     rerunCurrentItemRecognition,
     rerunRecognitionLoading,
-    reviewImagePreviewLoading,
+    reviewOriginal,
+    ...preview,
   };
 }

@@ -86,8 +86,12 @@ public func savePDFiumDocument(_ document: FPDF_DOCUMENT, noIncremental: Bool = 
     ctx.file_write.WriteBlock = pdfiumWriteBlock
     ctx.user_data = Unmanaged.passUnretained(sink).toOpaque()
     let flags = FPDF_DWORD(noIncremental ? (1 << 1) : 0)
-    let saved = withUnsafeMutablePointer(to: &ctx.file_write) { p in
-        FPDF_SaveAsCopy(document, p, flags)
+    // Pin the entire context. Swift can materialize a temporary for a pointer
+    // to a stored property, leaving the callback without its trailing user_data.
+    let saved = withUnsafeMutablePointer(to: &ctx) { p in
+        UnsafeMutableRawPointer(p).withMemoryRebound(to: FPDF_FILEWRITE.self, capacity: 1) {
+            FPDF_SaveAsCopy(document, $0, flags)
+        }
     }
     guard saved != 0 else {
         throw PDFiumError.pdfium("FPDF_SaveAsCopy failed: \(pdfiumLastErrorDescription())")
@@ -153,8 +157,18 @@ public func pdfiumPageCount(data: Data) throws -> Int {
     }
 }
 
-/// Render one page to an 8-bit BGRA bitmap (top-left origin) sized so its
-/// longest side equals `maxSide`. Returns raw pixels (no PNG encode).
+/// Reject invalid page geometry before converting to C integers or allocating
+/// more than 256 MiB for a single 4-channel bitmap. Never silently lower DPI.
+func rasterDimensions(width: Double, height: Double, scale: Double) throws -> (Int, Int) {
+    let w = (width * scale).rounded(), h = (height * scale).rounded()
+    guard width > 0, height > 0, scale > 0, w >= 1, h >= 1,
+          w * h <= 64 * 1024 * 1024 else {
+        throw PDFiumError.pdfium("Invalid or oversized page at requested resolution")
+    }
+    return (Int(w), Int(h))
+}
+
+/// Render one page to an 8-bit BGRA bitmap (top-left origin, no PNG encode).
 public struct RenderedBitmap: Sendable {
     public let width: Int
     public let height: Int
@@ -180,21 +194,18 @@ public func pdfiumRenderPageScaled(data: Data, pageIndex: Int, scale: Double) th
             defer { FPDF_ClosePage(page) }
             let wpt = Double(FPDF_GetPageWidthF(page))
             let hpt = Double(FPDF_GetPageHeightF(page))
-            let w = max(1, Int((wpt * scale).rounded()))
-            let h = max(1, Int((hpt * scale).rounded()))
-            // FPDFBitmap_BGRA = 4
-            guard let bitmap = FPDFBitmap_Create(Int32(w), Int32(h), 0) else {
-                throw PDFiumError.pdfium("FPDFBitmap_Create failed")
+            let (w, h) = try rasterDimensions(width: wpt, height: hpt, scale: scale)
+            let stride = w * 4
+            var pixels = Data(repeating: 255, count: stride * h)
+            try pixels.withUnsafeMutableBytes { raw in
+                guard let bitmap = FPDFBitmap_CreateEx(Int32(w), Int32(h), Int32(FPDFBitmap_BGRx),
+                                                       raw.baseAddress, Int32(stride)) else {
+                    throw PDFiumError.pdfium("FPDFBitmap_CreateEx failed")
+                }
+                defer { FPDFBitmap_Destroy(bitmap) }
+                FPDF_RenderPageBitmap(bitmap, page, 0, 0, Int32(w), Int32(h), 0, Int32(FPDF_ANNOT))
             }
-            defer { FPDFBitmap_Destroy(bitmap) }
-            FPDFBitmap_FillRect(bitmap, 0, 0, Int32(w), Int32(h), FPDF_DWORD(0xFFFFFFFF))
-            FPDF_RenderPageBitmap(bitmap, page, 0, 0, Int32(w), Int32(h), 0, Int32(FPDF_ANNOT))
-            let stride = Int(FPDFBitmap_GetStride(bitmap))
-            guard let buffer = FPDFBitmap_GetBuffer(bitmap) else {
-                throw PDFiumError.pdfium("FPDFBitmap_GetBuffer nil")
-            }
-            let bytes = UnsafeRawBufferPointer(start: buffer, count: stride * h)
-            return RenderedBitmap(width: w, height: h, bytesPerRow: stride, bgra: Data(bytes))
+            return RenderedBitmap(width: w, height: h, bytesPerRow: stride, bgra: pixels)
         }
     }
 }

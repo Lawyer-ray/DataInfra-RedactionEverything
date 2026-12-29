@@ -353,7 +353,7 @@ const PlaygroundInner: FC = () => {
                       (imagePreviewMode === 'masked' ? (
                         <ImageBBoxEditor
                           readOnly
-                          imageSrc={redactedImageUrl || imageUrl}
+                          imageSrc={redactedImageUrl}
                           boxes={[]}
                           onBoxesChange={() => {}}
                           getTypeConfig={recognition.getVisionTypeConfig}

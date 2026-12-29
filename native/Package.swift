@@ -91,6 +91,9 @@ let package = Package(
             "RedactionCore", "RedactionDocIO", "RedactionOCR", "RedactionVision",
             "RedactionNER", "RedactionPDF", "RedactionPipeline",
         ]),
-        .testTarget(name: "RedactionCoreTests", dependencies: ["RedactionCore", "RedactionDocIO"]),
+        .testTarget(name: "RedactionCoreTests", dependencies: [
+            "RedactionCore", "RedactionDocIO", "RedactionOCR", "RedactionVision",
+            "RedactionPDF", "RedactionPipeline",
+        ]),
     ]
 )

@@ -158,7 +158,7 @@ struct SidebarView: View {
             VStack(alignment: .leading, spacing: 4) {
                 serviceRow(L.t("文字识别服务"), value: model.ocrReady ? "GPU" : "—", online: model.ocrReady)
                 serviceRow(L.t("文本语义服务"), value: model.nerLoaded ? "GPU" : (model.warmupDone ? "—" : L.t("加载中")), online: model.nerLoaded)
-                serviceRow(L.t("视觉特征服务"), value: model.visionLoaded ? "GPU" : (model.warmupDone ? "—" : L.t("加载中")), online: model.visionLoaded)
+                serviceRow(L.t("视觉特征服务"), value: model.visionLoaded ? "Core ML" : (model.warmupDone ? "—" : L.t("加载中")), online: model.visionLoaded)
                 serviceRow("GPU", value: model.gpuTotalGB > 0 ? String(format: "%.1f/%.1f GB", model.gpuUsedGB, model.gpuTotalGB) : "—", online: model.gpuTotalGB > 0)
             }
             .padding(.horizontal, 14)
@@ -289,7 +289,7 @@ struct ModelSetupSheet: View {
                         .foregroundStyle(DS.foreground)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L.t("首次运行：需要准备大模型")).font(.system(size: DS.textTitle, weight: .semibold)).foregroundStyle(DS.foreground)
-                        Text(L.t("App 本体不含大模型权重。下面两个模型可一键下载，也可以指向已有目录。"))
+                        Text(L.t("可下载缺少的模型，也可以选择已有模型目录。"))
                             .font(.system(size: DS.text2xs)).foregroundStyle(DS.mutedForeground)
                     }
                 }
@@ -552,15 +552,49 @@ struct LoadingStageView: View {
     var body: some View {
         VStack(spacing: 12) {
             Spacer()
-            ProgressView().controlSize(.regular)
+            if !model.exporting && model.pageCount > 1 {
+                ProgressView(value: Double(model.completedPages), total: Double(model.pageCount))
+                    .frame(width: 240)
+                Text("\(model.completedPages) / \(model.pageCount)").monospacedDigit()
+            } else {
+                ProgressView().controlSize(.regular)
+            }
             Text(model.statusMessage.isEmpty ? L.t("正在识别…") : model.statusMessage)
                 .font(.system(size: DS.textSmall)).foregroundStyle(DS.mutedForeground)
             Text(model.fileName).font(.system(size: DS.text2xs)).foregroundStyle(DS.foregroundSubtle)
-            DSButton(title: L.t("取消"), variant: .outline, height: 30) { model.resetToUpload() }
+            DSButton(title: L.t("取消"), variant: .outline, height: 30) { model.cancelOperation() }
+                .keyboardShortcut(.cancelAction)
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DS.background)
+    }
+}
+
+private struct ScanPager: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        if model.kind == "pdf_scanned" && model.reviewCount > 1 {
+            HStack(spacing: 8) {
+                Button { model.displayPage(model.reviewPage - 1) } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .keyboardShortcut(.leftArrow, modifiers: [.option])
+                .accessibilityLabel(L.t("上一页"))
+                .disabled(model.reviewPage <= 1)
+                Text("\(model.reviewPage) / \(model.reviewCount)")
+                    .monospacedDigit().fixedSize()
+                Button { model.displayPage(model.reviewPage + 1) } label: {
+                    Image(systemName: "chevron.right")
+                }
+                .keyboardShortcut(.rightArrow, modifiers: [.option])
+                .accessibilityLabel(L.t("下一页"))
+                .disabled(model.reviewPage >= model.reviewCount)
+            }
+            .controlSize(.small)
+            .font(.system(size: DS.text2xs, weight: .medium))
+        }
     }
 }
 
@@ -573,10 +607,36 @@ final class AttrCache {
     var value: AttributedString? = nil
 }
 
+/// Keep pointer updates local to the overlay. The document changes once on mouse up.
+private struct ManualRegionOverlay: View {
+    let onCommit: (CGRect) -> Void
+    @GestureState private var drag: CGRect?
+
+    private func rectangle(_ value: DragGesture.Value) -> CGRect {
+        CGRect(origin: value.startLocation, size: value.translation).standardized
+    }
+
+    var body: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .overlay {
+                if let drag {
+                    Path(drag).fill(Color.accentColor.opacity(0.22))
+                    Path(drag).stroke(Color.accentColor, lineWidth: 2)
+                }
+            }
+            .clipped()
+            .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .local)
+                .updating($drag) { value, state, _ in state = rectangle(value) }
+                .onEnded { onCommit(rectangle($0)) })
+    }
+}
+
 struct PreviewStageView: View {
     @EnvironmentObject var model: AppModel
     @State private var previewMode: PreviewMode = .markup
     @State private var highlighted: String? = nil
+    @State private var drawing = false
     // Memoised attributed text. Rebuilding it on every body evaluation (which happens every
     // animation frame while the sidebar width changes) re-ran CoreText line-breaking on the
     // whole document — by far the most expensive part of the preview page's frame.
@@ -603,8 +663,16 @@ struct PreviewStageView: View {
         HStack(spacing: 8) {
             Image(systemName: "doc.text").font(.system(size: 12)).foregroundStyle(DS.mutedForeground)
             Text(model.fileName).font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.foreground).lineLimit(1)
-            Text(L.t("查看高亮、选取文本并修正标注后复核"))
-                .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground).lineLimit(1)
+            if model.isScannedKind {
+                ScanPager()
+                DSButton(title: drawing ? L.t("完成框选") : L.t("手动框选"), systemImage: "rectangle.dashed",
+                         variant: drawing ? .primary : .outline, height: 26) { drawing.toggle() }
+                    .disabled(model.previewImage == nil)
+                    .help(L.t("拖动框选漏检的签名、印章或其他内容"))
+            } else {
+                Text(L.t("查看高亮、选取文本并修正标注后复核"))
+                    .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground).lineLimit(1)
+            }
             Spacer()
             DSButton(title: L.t("撤销"), systemImage: "arrow.uturn.backward", variant: .ghost, height: 26) { model.undoEntities() }
                 .disabled(!model.canUndo)
@@ -622,15 +690,17 @@ struct PreviewStageView: View {
     private var contentPane: some View {
         ZStack {
             if model.isScannedKind {
-                imageCanvas
+                imageCanvas.id(model.reviewPage)
             } else {
                 paperCanvas
             }
             // floating mode switch (bottom center) — mirrors "标注审阅 涂黑预览 替换预览 切涂黑"
-            VStack {
-                Spacer()
-                floatingModeSwitch
-                    .padding(.bottom, 14)
+            if !model.isScannedKind || !drawing {
+                VStack {
+                    Spacer()
+                    floatingModeSwitch
+                        .padding(.bottom, 14)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -701,7 +771,7 @@ struct PreviewStageView: View {
                                model.lang.rawValue, String(model.content.count),
                                String(model.content.hashValue)]
         parts.reserveCapacity(5 + model.entities.count * 5)
-        for e in model.entities {
+        for e in model.effectiveEntities {
             parts.append("\(e.id):\(e.start):\(e.end):\(e.selected ? 1 : 0):\(e.type)")
         }
         return parts.joined(separator: "|")
@@ -722,10 +792,9 @@ struct PreviewStageView: View {
         let ns = model.content as NSString
         var marks: [(start: Int, end: Int, entity: Entity)] = []
         // collect non-overlapping occurrences (first occurrence per entity text)
-        let sorted = model.entities.sorted { $0.start < $1.start }
+        let sorted = model.effectiveEntities.sorted { $0.start < $1.start }
         for e in sorted where !e.text.isEmpty {
             var s0 = e.start, e0 = e.end
-            let len = (e.text as NSString).length
             if s0 < 0 || e0 <= s0 || e0 > ns.length || ns.substring(with: NSRange(location: s0, length: e0 - s0)) != e.text {
                 let r = ns.range(of: e.text)
                 guard r.location != NSNotFound else { continue }
@@ -791,18 +860,33 @@ struct PreviewStageView: View {
                             GeometryReader { g in
                                 let sx = g.size.width / max(1, Double(model.pageSize.width))
                                 let sy = g.size.height / max(1, Double(model.pageSize.height))
-                                ForEach(Array(model.regions.enumerated()), id: \.offset) { _, r in
-                                    let m = DS.mark(for: r.entityType == "official_seal" || r.entityType == "signature" ? "visual" : "has")
-                                    Rectangle()
-                                        .fill(m.bg)
-                                        .overlay(Rectangle().strokeBorder(m.line, lineWidth: 1.5))
-                                        .frame(width: Double(r.width) * sx, height: Double(r.height) * sy)
-                                        .offset(x: Double(r.left) * sx, y: Double(r.top) * sy)
+                                let visible = model.visibleRegions
+                                Canvas { context, _ in
+                                    for r in visible {
+                                        let frame = CGRect(x: Double(r.left) * sx, y: Double(r.top) * sy,
+                                                           width: Double(r.width) * sx, height: Double(r.height) * sy)
+                                        let path = Path(frame)
+                                        if previewMode == .blackout {
+                                            context.fill(path, with: .color(.black))
+                                        } else {
+                                            let mark = DS.mark(for: r.source == "visual_features" ? "visual" : "has")
+                                            context.fill(path, with: .color(mark.bg))
+                                            context.stroke(path, with: .color(mark.line), lineWidth: 1.5)
+                                        }
+                                    }
+                                }
+                                if drawing {
+                                    let page = model.sourcePage
+                                    ManualRegionOverlay { rect in
+                                        model.addManualRegion(rect, in: g.size, page: page)
+                                    }
                                 }
                             }
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                         .frame(maxWidth: 760)
+                } else if model.previewLoading {
+                    ProgressView().controlSize(.small)
                 } else {
                     Text(L.t("预览不可用")).foregroundStyle(DS.mutedForeground)
                 }
@@ -814,7 +898,7 @@ struct PreviewStageView: View {
 
     private var floatingModeSwitch: some View {
         HStack(spacing: 2) {
-            ForEach(PreviewMode.allCases, id: \.self) { mode in
+            ForEach(PreviewMode.allCases.filter { !model.isScannedKind || $0 != .replace }, id: \.self) { mode in
                 let sel = previewMode == mode
                 Button {
                     previewMode = mode
@@ -830,15 +914,21 @@ struct PreviewStageView: View {
                 .buttonStyle(DSPressStyle())
             }
             Rectangle().fill(DS.border).frame(width: 1, height: 16).padding(.horizontal, 4)
-            HStack(spacing: 4) {
-                Text("B").font(.system(size: 9, weight: .semibold))
-                    .frame(width: 14, height: 14)
-                    .background(DS.background)
-                    .clipShape(RoundedRectangle(cornerRadius: 3))
-                    .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(DS.border, lineWidth: 1))
-                Text(L.t("切涂黑")).font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
+            Button {
+                previewMode = previewMode == .blackout ? .markup : .blackout
+            } label: {
+                HStack(spacing: 4) {
+                    Text("B").font(.system(size: 9, weight: .semibold))
+                        .frame(width: 14, height: 14)
+                        .background(DS.background)
+                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                        .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(DS.border, lineWidth: 1))
+                    Text(L.t("切涂黑")).font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
+                }
+                .padding(.horizontal, 6)
             }
-            .padding(.horizontal, 6)
+            .buttonStyle(.plain)
+            .keyboardShortcut("b", modifiers: [])
         }
         .padding(4)
         .background(DS.background.opacity(0.96))
@@ -856,6 +946,9 @@ struct EntityPanelView: View {
     @Binding var highlighted: String?
 
     var body: some View {
+        let rows = filteredEntities
+        let selected = model.selectedCount
+        let effective = Set(model.effectiveEntities.filter(\.selected).map(\.id))
         VStack(spacing: 0) {
             // header: list title + count + re-recognize
             VStack(alignment: .leading, spacing: 8) {
@@ -863,10 +956,11 @@ struct EntityPanelView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Text(L.t("识别结果")).font(.system(size: DS.text13, weight: .semibold)).foregroundStyle(DS.foreground)
-                            Text("\(model.selectedCount)/\(model.totalCount)")
+                            Text("\(selected)/\(model.totalCount)")
+                                .help(L.t("全篇已选可定位项"))
                                 .font(.system(size: DS.text2xs, design: .monospaced)).foregroundStyle(DS.mutedForeground)
                         }
-                        Text(L.t("可以逐条查看、微调、删除，再决定是否匿名化"))
+                        Text(model.isScannedKind ? L.t("核对签名和印章，漏检处可手动框选。") : L.t("可以逐条查看、微调、删除，再决定是否匿名化"))
                             .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground)
                     }
                     Spacer()
@@ -874,21 +968,34 @@ struct EntityPanelView: View {
                         .disabled(model.busy)
                 }
                 HStack(spacing: 6) {
-                    DSButton(title: L.t("全选"), variant: .secondary, expand: true) { model.selectAll(true) }
-                    DSButton(title: L.t("取消全选"), variant: .outline, expand: true) { model.selectAll(false) }
+                    DSButton(title: L.t("选中列表"), variant: .secondary, expand: true) { model.select(rows, value: true) }
+                    DSButton(title: L.t("取消列表选择"), variant: .outline, expand: true) { model.select(rows, value: false) }
                 }
-                // replacement mode selector — mirrors ReplacementModeSelector
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L.t("匿名化方式"))
-                        .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(DS.mutedForeground)
-                        .textCase(.uppercase)
-                    DSSegmented(options: [(ReplacementMode.structured, L.t("结构化标签")), (ReplacementMode.smart, L.t("智能替换")), (ReplacementMode.mask, L.t("掩码替换"))],
-                                selection: $model.replacementMode)
-                    Text(modePreviewText)
-                        .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground).lineLimit(1)
+                .disabled(rows.isEmpty)
+                if model.isScannedKind {
+                    DSSegmented(options: [(ImageRedactionMethod.mosaic, L.t("马赛克")),
+                                          (.blackout, L.t("涂黑")), (.blur, L.t("模糊"))],
+                                selection: $model.imageMethod)
+                    if !model.unlocatedIDs.isDisjoint(with: effective) {
+                        Text(L.t("存在未定位的识别项，导出后请逐页核对。"))
+                            .font(.system(size: DS.textMeta)).foregroundStyle(DS.destructive)
+                    }
+                    if !model.visionLoaded {
+                        Text(L.t("签名模型未就绪，请人工核对签名区域。"))
+                            .font(.system(size: DS.textMeta)).foregroundStyle(DS.destructive)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L.t("匿名化方式"))
+                            .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(DS.mutedForeground)
+                            .textCase(.uppercase)
+                        DSSegmented(options: [(ReplacementMode.structured, L.t("结构化标签")), (ReplacementMode.smart, L.t("智能替换")), (ReplacementMode.mask, L.t("掩码替换"))],
+                                    selection: $model.replacementMode)
+                        Text(modePreviewText)
+                            .font(.system(size: DS.textMeta)).foregroundStyle(DS.mutedForeground).lineLimit(1)
+                    }
+                    compactToggle(L.t("指代消解"), isOn: $model.corefEnabled)
                 }
-                // coref / bid toggles (compact)
-                compactToggle(L.t("指代消解"), isOn: $model.corefEnabled)
                 compactToggle(L.t("投标模式"), isOn: $model.bidMode)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L.t("成品水印（可选）")).font(.system(size: DS.textMeta, weight: .medium)).foregroundStyle(DS.mutedForeground)
@@ -905,14 +1012,17 @@ struct EntityPanelView: View {
             .padding(.vertical, 12)
             .overlay(alignment: .bottom) { Divider().overlay(DS.border) }
 
+            if model.hasError && !model.entities.isEmpty {
+                Text(model.statusMessage).font(.caption).foregroundStyle(DS.destructive).padding(8)
+            }
             // scrollable entity list
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(filteredEntities, id: \.id) { e in
-                        entityRow(e)
+                    ForEach(rows, id: \.id) { e in
+                        entityRow(e, exempt: e.selected && !effective.contains(e.id))
                         Divider().overlay(DS.borderLight)
                     }
-                    if filteredEntities.isEmpty {
+                    if rows.isEmpty {
                         VStack(spacing: 4) {
                             Text(model.hasError ? L.t("识别失败") : L.t("尚未识别到敏感信息"))
                                 .font(.system(size: DS.textSmall, weight: .medium))
@@ -930,11 +1040,11 @@ struct EntityPanelView: View {
             // bottom action
             VStack(spacing: 0) {
                 Divider().overlay(DS.border)
-                DSButton(title: model.selectedCount == 0 ? L.t("开始匿名化") : L.t("开始匿名化 (\(model.selectedCount))"),
+                DSButton(title: selected == 0 ? L.t("开始匿名化") : L.t("开始匿名化 (\(selected))"),
                          variant: .primary, height: 36, fontSize: DS.text13, expand: true) {
                     model.startRedaction()
                 }
-                .disabled(model.selectedCount == 0 || model.busy)
+                .disabled(selected == 0 || model.busy)
                 .padding(12)
             }
             .background(DS.secondary.opacity(0.35))
@@ -966,11 +1076,12 @@ struct EntityPanelView: View {
 
     private var filteredEntities: [Entity] {
         let q = model.query.trimmingCharacters(in: .whitespaces)
-        if q.isEmpty { return model.entities }
-        return model.entities.filter { $0.text.localizedCaseInsensitiveContains(q) || model.typeName($0.type).contains(q) }
+        let scope = model.kind == "pdf_scanned" ? model.entities.filter { $0.page == model.reviewPage } : model.entities
+        if q.isEmpty { return scope }
+        return scope.filter { $0.text.localizedCaseInsensitiveContains(q) || model.typeName($0.type).contains(q) }
     }
 
-    private func entityRow(_ e: Entity) -> some View {
+    private func entityRow(_ e: Entity, exempt: Bool) -> some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
@@ -979,6 +1090,10 @@ struct EntityPanelView: View {
                     if let cid = e.corefId, !cid.isEmpty {
                         DSBadge(text: L.t("同组"), kind: .outline)
                     }
+                }
+                if exempt || model.unlocatedIDs.contains(e.id) {
+                    Text(exempt ? L.t("投标保留") : L.t("未定位，无法遮盖"))
+                        .font(.system(size: DS.textMeta)).foregroundStyle(DS.destructive)
                 }
                 Text(e.text)
                     .font(.system(size: DS.textSmall))
@@ -990,6 +1105,7 @@ struct EntityPanelView: View {
             Spacer(minLength: 0)
             DSIconButton(systemImage: "xmark") {
                 if let idx = model.entities.firstIndex(where: { $0.id == e.id }) {
+                    model.pushUndoSnapshot()
                     model.entities.remove(at: idx)
                 }
             }
@@ -1010,18 +1126,14 @@ struct ResultStageView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 heroBanner
-                // 质量报告 collapsible row
-                HStack {
-                    Text(L.t("质量报告")).font(.system(size: DS.text2xs, weight: .medium)).foregroundStyle(DS.foreground)
-                    Spacer()
-                    Image(systemName: "chevron.down").font(.system(size: 9)).foregroundStyle(DS.mutedForeground)
+                if model.kind == "pdf_scanned" {
+                    HStack {
+                        ScanPager()
+                        Spacer()
+                        Text(L.t("原件页码") + " " + String(model.sourcePage))
+                            .font(.caption).foregroundStyle(DS.mutedForeground)
+                    }
                 }
-                .padding(.horizontal, 14)
-                .frame(height: 36)
-                .background(DS.card)
-                .clipShape(RoundedRectangle(cornerRadius: DS.radiusXl))
-                .overlay(RoundedRectangle(cornerRadius: DS.radiusXl).strokeBorder(DS.border, lineWidth: 1))
-
                 HStack(alignment: .top, spacing: 12) {
                     comparePane(title: L.t("原始内容"), text: model.content, isOriginal: true)
                     comparePane(title: L.t("匿名化结果"), text: model.outcome?.redactedText ?? L.t("(二进制文件 — 已生成脱敏产物)"), isOriginal: false)
@@ -1054,7 +1166,7 @@ struct ResultStageView: View {
                     .font(.system(size: 10.5)).foregroundStyle(DS.primaryForeground.opacity(0.55))
             }
             Spacer()
-            DSButton(title: L.t("返回编辑"), variant: .secondary, height: 30) { model.stage = .preview }
+            DSButton(title: L.t("返回编辑"), variant: .secondary, height: 30) { model.returnToReview() }
             DSButton(title: L.t("处理新文件"), variant: .secondary, height: 30) { model.resetToUpload() }
             Button {
                 model.saveResult()
@@ -1096,7 +1208,15 @@ struct ResultStageView: View {
             .padding(.horizontal, 16).frame(height: 42)
             Divider().overlay(DS.border)
             ScrollView {
-                if isOriginal {
+                if model.isScannedKind {
+                    if let image = isOriginal ? model.previewImage : model.resultImage {
+                        Image(nsImage: image).resizable().scaledToFit().padding(10)
+                    } else if model.previewLoading {
+                        ProgressView().padding()
+                    } else {
+                        Text(L.t("预览不可用")).foregroundStyle(DS.mutedForeground).padding()
+                    }
+                } else if isOriginal {
                     let attributed = highlightedOriginal(text)
                     Text(attributed)
                         .font(.system(size: DS.textSmall))

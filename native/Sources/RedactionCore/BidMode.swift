@@ -65,7 +65,8 @@ public enum BidMode {
         let names = keepNames.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         if names.isEmpty { return 0 }
         var exempted = 0
-        for i in entities.indices where entities[i].selected && matchesKeepName(entities[i].text, keepNames: names) {
+        for i in entities.indices where entities[i].selected && entities[i].type != "manual_region" &&
+                matchesKeepName(entities[i].text, keepNames: names) {
             entities[i].selected = false
             exempted += 1
         }

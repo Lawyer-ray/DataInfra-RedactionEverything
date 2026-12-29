@@ -1,106 +1,154 @@
 // Copyright 2026 DataInfra-RedactionEverything Contributors
 
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
 import { computeFitScale, type DisplaySize } from '../bbox-utils';
 
-export const ZOOM_MIN = 0.5;
-export const ZOOM_MAX = 3;
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 3;
 export const ZOOM_STEP = 0.1;
 
-export interface UseImageViewportReturn {
-  containerRef: React.RefObject<HTMLDivElement | null>;
-  viewportRef: React.RefObject<HTMLDivElement | null>;
-  imageRef: React.RefObject<HTMLImageElement | null>;
-  naturalSize: DisplaySize;
-  viewportSize: DisplaySize;
-  displaySize: DisplaySize;
-  displayW: number;
-  displayH: number;
-  zoom: number;
-  setZoom: React.Dispatch<React.SetStateAction<number>>;
-  handleImageLoad: () => void;
+function clampZoom(value: number) {
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, value));
 }
 
-/**
- * Manages the image viewport: natural size detection, ResizeObserver on the
- * viewport element, fit-scale computation, zoom state, and the derived
- * display dimensions.
- */
-export function useImageViewport(imageSrc: string, readOnly: boolean): UseImageViewportReturn {
-  const containerRef = useRef<HTMLDivElement>(null);
+interface ZoomAnchor {
+  clientX: number;
+  clientY: number;
+  x: number;
+  y: number;
+}
+
+export function useImageViewport(readOnly: boolean) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
-
+  const anchor = useRef<ZoomAnchor | null>(null);
   const [naturalSize, setNaturalSize] = useState<DisplaySize>({ width: 0, height: 0 });
   const [viewportSize, setViewportSize] = useState<DisplaySize>({ width: 0, height: 0 });
-  // displaySize is now derived via useMemo below (no longer a separate state)
   const [zoom, setZoom] = useState(1);
+  const targetZoom = useRef(1);
 
-  // Observe viewport resize
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
-    const ro = new ResizeObserver((entries) => {
-      const cr = entries[0]?.contentRect;
-      if (!cr) return;
-      setViewportSize({ width: cr.width, height: cr.height });
+    // The content box shrinks when WebKit shows a scrollbar. Measuring the
+    // stable outer box avoids a second rescale that would move the anchor.
+    const ro = new ResizeObserver(([entry]) => {
+      const box = entry.borderBoxSize?.[0];
+      setViewportSize({
+        width: box?.inlineSize ?? el.offsetWidth,
+        height: box?.blockSize ?? el.offsetHeight,
+      });
     });
-    ro.observe(el);
+    ro.observe(el, { box: 'border-box' });
     return () => ro.disconnect();
   }, []);
 
-  const fitScale = useMemo(
-    () => computeFitScale(naturalSize, viewportSize),
-    [naturalSize, viewportSize],
-  );
-
-  const displayW = naturalSize.width * fitScale * zoom;
-  const displayH = naturalSize.height * fitScale * zoom;
-
-  const handleImageLoad = useCallback(() => {
-    if (imageRef.current) {
-      setNaturalSize({
-        width: imageRef.current.naturalWidth,
-        height: imageRef.current.naturalHeight,
-      });
-    }
-  }, []);
-
+  const fit = computeFitScale(naturalSize, viewportSize);
+  const scale = readOnly ? Math.min(fit, 1) : fit * zoom;
+  const displayW = naturalSize.width * scale;
+  const displayH = naturalSize.height * scale;
   const displaySize = useMemo<DisplaySize>(
     () => ({ width: displayW, height: displayH }),
     [displayW, displayH],
   );
 
-  // Reset zoom when image source changes. Intentionally keep the previous
-  // naturalSize: zeroing it out collapses fitScale to 0 while the new image
-  // is in-flight, so the browser briefly paints the new <img> at its
-  // intrinsic resolution before onload fires — visible as a page-switch "pop".
-  // Leaving the old naturalSize preserves a close-enough fit that stays
-  // stable until the new image loads and handleImageLoad replaces it.
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- resetting zoom when image source prop changes
-    setZoom(1);
-  }, [imageSrc]);
+  const handleImageLoad = useCallback(() => {
+    const img = imageRef.current;
+    if (img) setNaturalSize({ width: img.naturalWidth, height: img.naturalHeight });
+  }, []);
 
-  // Reset interaction-related state when entering readOnly
+  // Keep the image point under the cursor fixed during pinch. Toolbar zoom
+  // uses the centre of the visible area. All coordinates are in CSS pixels.
+  const measureAnchor = useCallback((event?: MouseEvent): ZoomAnchor | null => {
+    const viewport = viewportRef.current;
+    const image = imageRef.current?.getBoundingClientRect();
+    if (!viewport || !image?.width || !image.height) return null;
+    const bounds = viewport.getBoundingClientRect();
+    const clientX = event?.clientX ?? bounds.left + bounds.width / 2;
+    const clientY = event?.clientY ?? bounds.top + bounds.height / 2;
+    return {
+      clientX,
+      clientY,
+      x: (clientX - image.left) / image.width,
+      y: (clientY - image.top) / image.height,
+    };
+  }, []);
+
+  const zoomTo = useCallback(
+    (value: number, point = measureAnchor()) => {
+      anchor.current = point;
+      targetZoom.current = clampZoom(value);
+      setZoom(targetZoom.current);
+    },
+    [measureAnchor],
+  );
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const point = anchor.current;
+    if (!viewport || !point || !imageRef.current) return;
+    const rect = imageRef.current.getBoundingClientRect();
+    viewport.scrollLeft += rect.left + rect.width * point.x - point.clientX;
+    viewport.scrollTop += rect.top + rect.height * point.y - point.clientY;
+    anchor.current = null;
+  }, [zoom]);
+
+  // WebKit emits gesture events, Chromium sends Ctrl+wheel. Leave ordinary
+  // trackpad scrolling and page zoom outside this viewport to the browser.
   useEffect(() => {
-    if (readOnly) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- resetting zoom when readOnly prop changes
-      setZoom(1);
-    }
-  }, [readOnly]);
+    const viewport = viewportRef.current;
+    if (!viewport || readOnly) return;
+    let frame = 0;
+    let start: { zoom: number; point: ZoomAnchor | null } | null = null;
+    const schedule = (value: number, event: MouseEvent) => {
+      event.preventDefault();
+      if (!Number.isFinite(value)) return;
+      targetZoom.current = clampZoom(value);
+      cancelAnimationFrame(frame);
+      const point = start?.point;
+      frame = requestAnimationFrame(() =>
+        zoomTo(targetZoom.current, point ?? measureAnchor(event)),
+      );
+    };
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey && start === null)
+        schedule(targetZoom.current * Math.exp(-event.deltaY / 100), event);
+    };
+    const begin = (event: Event) => {
+      event.preventDefault();
+      // One stable anchor for the whole gesture, even if the document only
+      // becomes scrollable part-way through the pinch.
+      start = { zoom: targetZoom.current, point: measureAnchor(event as MouseEvent) };
+    };
+    const change = (event: Event) => {
+      const gesture = event as MouseEvent & { scale: number };
+      if (start !== null) schedule(start.zoom * gesture.scale, gesture);
+    };
+    const end = () => {
+      start = null;
+    };
+    viewport.addEventListener('wheel', wheel, { passive: false });
+    viewport.addEventListener('gesturestart', begin);
+    viewport.addEventListener('gesturechange', change);
+    viewport.addEventListener('gestureend', end);
+    return () => {
+      cancelAnimationFrame(frame);
+      viewport.removeEventListener('wheel', wheel);
+      viewport.removeEventListener('gesturestart', begin);
+      viewport.removeEventListener('gesturechange', change);
+      viewport.removeEventListener('gestureend', end);
+    };
+  }, [readOnly, measureAnchor, zoomTo]);
 
   return {
-    containerRef,
     viewportRef,
     imageRef,
-    naturalSize,
-    viewportSize,
     displaySize,
     displayW,
     displayH,
     zoom,
-    setZoom,
+    zoomTo,
+    zoomBy: (step: number) => zoomTo(Number((targetZoom.current + step).toFixed(2))),
     handleImageLoad,
   };
 }

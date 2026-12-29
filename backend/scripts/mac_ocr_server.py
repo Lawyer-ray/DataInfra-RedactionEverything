@@ -17,10 +17,11 @@ import base64
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, ImageDraw
 from pydantic import BaseModel, Field
@@ -42,14 +43,9 @@ DEFAULT_CONFIDENCE = 0.9
 OCR_CONCURRENCY = max(1, min(4, int(os.environ.get("MAC_OCR_CONCURRENCY", "2"))))
 
 _ready = False
-_infer_sem: asyncio.Semaphore | None = None
-
-
-def _get_infer_sem() -> asyncio.Semaphore:
-    global _infer_sem
-    if _infer_sem is None:
-        _infer_sem = asyncio.Semaphore(OCR_CONCURRENCY)
-    return _infer_sem
+# A cancelled HTTP await cannot stop a native Vision request. Limit the
+# worker threads themselves so disconnects never exceed the device budget.
+_inference = ThreadPoolExecutor(max_workers=OCR_CONCURRENCY, thread_name_prefix="apple-ocr")
 
 app = FastAPI(title="Apple Vision OCR Service", version="1.0.0")
 app.add_middleware(
@@ -121,7 +117,7 @@ def _decode_base64_bytes(image_b64: str) -> bytes:
     avoiding the ~80ms PIL decode + zlib PNG re-encode round-trip per page.
     """
     raw = str(image_b64 or "").strip()
-    if raw.lower().startswith("data:") and "," in raw:
+    if raw[:5].lower() == "data:" and "," in raw:
         raw = raw.split(",", 1)[1]
     if not raw:
         raise HTTPException(status_code=400, detail="Invalid base64 image")
@@ -200,7 +196,8 @@ def _extract_vision_boxes(image_bytes: bytes) -> list[OCRBox]:
             if not candidates:
                 continue
             cand = candidates[0]
-            text = str(cand.string() or "").strip()
+            raw_text = str(cand.string() or "")
+            text = raw_text.strip()
             if not text:
                 continue
 
@@ -215,7 +212,6 @@ def _extract_vision_boxes(image_bytes: bytes) -> list[OCRBox]:
                 continue
 
             conf = float(cand.confidence()) if hasattr(cand, "confidence") else DEFAULT_CONFIDENCE
-            raw_text = str(cand.string() or "")
             chars: list[dict[str, Any]] = []
             utf16_offset = 0
             for ch in raw_text:
@@ -299,58 +295,53 @@ async def health() -> dict[str, Any]:
         "gpu_only_mode": True,
         "cpu_fallback_risk": False,
         "structure_ready": _ready,
+        "structure_binary": True,
     }
+
+
+def _recognize(image: str | bytes) -> list[OCRBox]:
+    # Queue only the original payload; decode after admission to the pool.
+    data = _decode_base64_bytes(image) if isinstance(image, str) else image
+    if len(data) < 16:
+        raise ValueError("Invalid image bytes")
+    return _extract_vision_boxes(data)
+
+
+async def _infer(image: str | bytes, stage: str) -> OCRResponse:
+    if not _ready:
+        raise HTTPException(status_code=503, detail="OCR service is not ready")
+    start = time.perf_counter()
+    try:
+        boxes = await asyncio.get_running_loop().run_in_executor(_inference, _recognize, image)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    elapsed = time.perf_counter() - start
+    print(f"[MacOCR] {stage} {len(boxes)} boxes in {elapsed:.2f}s", flush=True)
+    return OCRResponse(boxes=boxes, model=MODEL_NAME, elapsed=elapsed)
 
 
 @app.post("/ocr", response_model=OCRResponse)
 async def ocr_extract(request: OCRRequest) -> OCRResponse:
-    if not _ready:
-        raise HTTPException(status_code=503, detail="OCR service is not ready")
-    if _vl_disabled():
+    if _ready and _vl_disabled():
         raise HTTPException(status_code=503, detail="PaddleOCR-VL is disabled; use /structure")
-
-    start = time.perf_counter()
-    raw_bytes = _decode_base64_bytes(request.image)
-    async with _get_infer_sem():
-        try:
-            boxes = await asyncio.to_thread(_extract_vision_boxes, raw_bytes)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-    elapsed = time.perf_counter() - start
-    print(f"[MacOCR] OCR {len(boxes)} boxes in {elapsed:.2f}s", flush=True)
-    return OCRResponse(boxes=boxes, model=MODEL_NAME, elapsed=elapsed)
+    return await _infer(request.image, "OCR")
 
 
 @app.post("/char")
 async def char_extract(request: StructureRequest) -> dict[str, Any]:
-    if not _ready:
-        raise HTTPException(status_code=503, detail="OCR service is not ready")
-    raw_bytes = _decode_base64_bytes(request.image)
-    async with _get_infer_sem():
-        try:
-            boxes = await asyncio.to_thread(_extract_vision_boxes, raw_bytes)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-    chars: list[dict[str, Any]] = []
-    for box in boxes:
-        chars.extend(box.chars)
-    return {"chars": chars}
+    result = await _infer(request.image, "Char")
+    return {"chars": [char for box in result.boxes for char in box.chars]}
 
 
 @app.post("/structure", response_model=OCRResponse)
 async def structure_extract(request: StructureRequest) -> OCRResponse:
-    if not _ready:
-        raise HTTPException(status_code=503, detail="OCR service is not ready")
-    start = time.perf_counter()
-    raw_bytes = _decode_base64_bytes(request.image)
-    async with _get_infer_sem():
-        try:
-            boxes = await asyncio.to_thread(_extract_vision_boxes, raw_bytes)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-    elapsed = time.perf_counter() - start
-    print(f"[MacOCR] Structure {len(boxes)} boxes in {elapsed:.2f}s", flush=True)
-    return OCRResponse(boxes=boxes, model=MODEL_NAME, elapsed=elapsed)
+    return await _infer(request.image, "Structure")
+
+
+@app.post("/structure/raw", response_model=OCRResponse)
+async def structure_raw(image: bytes = Body(..., media_type="application/octet-stream", strict=True)) -> OCRResponse:
+    """Same recognition and coordinate contract without the base64/JSON round-trip."""
+    return await _infer(image, "Structure")
 
 
 if __name__ == "__main__":

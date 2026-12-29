@@ -1,4 +1,5 @@
 import CPDFium
+import CoreGraphics
 import Foundation
 import RedactionCore
 
@@ -32,105 +33,71 @@ public enum PDFRasterRedactor {
                              deletePages: Set<Int> = []) throws -> Result {
         let byPage: [Int: [(x: Double, y: Double, width: Double, height: Double)]] = Dictionary(
             boxesByPage.map { ($0.page, $0.boxes) }, uniquingKeysWith: { a, b in a + b })
-        let pageCount = try pdfiumPageCount(data: data)
-        return try withPDFium {
-            // 1) Render + redact each page (from source document)
-            var pageImages: [(w: Int, h: Int, wpt: Double, hpt: Double, pixels: [UInt8])] = []
-            try withPDFiumDocument(data: data) { srcDoc in
-                for i in 0..<pageCount {
-                    if deletePages.contains(i + 1) { continue }  // bid mode: drop cover / supervision card
-                    guard let page = FPDF_LoadPage(srcDoc, Int32(i)) else {
-                        throw PDFiumError.pdfium("FPDF_LoadPage failed page \(i)")
-                    }
-                    defer { FPDF_ClosePage(page) }
-                    let wpt = Double(FPDF_GetPageWidthF(page))
-                    let hpt = Double(FPDF_GetPageHeightF(page))
-                    let w = max(1, Int((wpt * renderScale).rounded()))
-                    let h = max(1, Int((hpt * renderScale).rounded()))
-                    let bw = try renderPageBitmap(page: page, width: w, height: h)
-                    var pixels = bw  // RGBA (converted from BGRA)
-                    if let boxes = byPage[i + 1], !boxes.isEmpty {
-                        ImageRedaction.applyBoxes(pixels: &pixels, width: w, height: h,
-                                                  boxes: boxes, options: options)
-                    }
-                    if let wm = watermarkText, !wm.trimmingCharacters(in: .whitespaces).isEmpty {
-                        Watermark.apply(to: &pixels, width: w, height: h, text: wm)
-                    }
-                    pageImages.append((w, h, wpt, hpt, pixels))
-                }
-            }
-            // 2) Build a new document with one image per page
-            guard let outDoc = FPDF_CreateNewDocument() else {
-                throw PDFiumError.pdfium("FPDF_CreateNewDocument failed")
-            }
-            defer { FPDF_CloseDocument(outDoc) }
-            for (idx, img) in pageImages.enumerated() {
-                guard let page = FPDFPage_New(outDoc, Int32(idx), img.wpt, img.hpt) else {
-                    throw PDFiumError.pdfium("FPDFPage_New failed \(idx)")
-                }
-                guard let imgObj = FPDFPageObj_NewImageObj(outDoc) else {
-                    throw PDFiumError.pdfium("FPDFPageObj_NewImageObj failed")
-                }
-                // Build BGRA bitmap from RGBA pixels
-                var bgra = [UInt8](repeating: 0, count: img.w * img.h * 4)
-                for i in 0..<(img.w * img.h) {
-                    bgra[i*4] = img.pixels[i*4+2]
-                    bgra[i*4+1] = img.pixels[i*4+1]
-                    bgra[i*4+2] = img.pixels[i*4]
-                    bgra[i*4+3] = 255
-                }
-                guard let bitmap = FPDFBitmap_Create(Int32(img.w), Int32(img.h), 0) else {
-                    throw PDFiumError.pdfium("FPDFBitmap_Create failed")
-                }
-                defer { FPDFBitmap_Destroy(bitmap) }
-                FPDFBitmap_FillRect(bitmap, 0, 0, Int32(img.w), Int32(img.h), FPDF_DWORD(0xFFFFFFFF))
-                guard let buf = FPDFBitmap_GetBuffer(bitmap) else {
-                    throw PDFiumError.pdfium("FPDFBitmap_GetBuffer nil")
-                }
-                memcpy(buf, bgra, bgra.count)
-                // SetBitmap needs the page pointer list; pass this single page.
-                var pagePtr: FPDF_PAGE? = page
-                let ok = withUnsafeMutablePointer(to: &pagePtr) { p in
-                    FPDFImageObj_SetBitmap(p, 1, imgObj, bitmap)
-                }
-                guard ok != 0 else {
-                    throw PDFiumError.pdfium("FPDFImageObj_SetBitmap failed page \(idx)")
-                }
-                _ = FPDFImageObj_SetMatrix(imgObj, Double(img.wpt), 0, 0, Double(img.hpt), 0, 0)
-                FPDFPage_InsertObject(page, imgObj)
-                _ = FPDFPage_GenerateContent(page)
-                FPDF_ClosePage(page)
-            }
-            let out = try savePDFiumDocument(outDoc, noIncremental: true)
-            return Result(output: out, pages: pageCount, bytesIn: data.count, bytesOut: out.count)
+        let output = NSMutableData()
+        guard let consumer = CGDataConsumer(data: output),
+              let context = CGContext(consumer: consumer, mediaBox: nil, nil) else {
+            throw PDFiumError.io("Cannot create PDF output")
         }
+        // Keep only one decoded page alive. Quartz compresses the redacted
+        // pixels as each page closes. No source PDF objects reach the output.
+        let written = try withPDFium {
+            try withPDFiumDocument(data: data) { document in
+                let count = Int(FPDF_GetPageCount(document))
+                var written = 0
+                for index in 0..<count where !deletePages.contains(index + 1) {
+                    try Task.checkCancellation()
+                    try autoreleasepool {
+                        guard let page = FPDF_LoadPage(document, Int32(index)) else {
+                            throw PDFiumError.pdfium("Cannot load page \(index + 1)")
+                        }
+                        defer { FPDF_ClosePage(page) }
+                        let w = Double(FPDF_GetPageWidthF(page)), h = Double(FPDF_GetPageHeightF(page))
+                        let (width, height) = try rasterDimensions(width: w, height: h, scale: renderScale)
+                        var pixels = try renderPageBitmap(page: page, width: width, height: height)
+                        if let boxes = byPage[index + 1] {
+                            ImageRedaction.applyBoxes(pixels: &pixels, width: width, height: height,
+                                                      boxes: boxes, options: options)
+                        }
+                        if let watermarkText {
+                            Watermark.apply(to: &pixels, width: width, height: height, text: watermarkText)
+                        }
+                        guard let provider = CGDataProvider(data: Data(pixels) as CFData),
+                              let image = CGImage(width: width, height: height, bitsPerComponent: 8,
+                                                  bitsPerPixel: 32, bytesPerRow: width * 4,
+                                                  space: CGColorSpaceCreateDeviceRGB(),
+                                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                                                  provider: provider, decode: nil, shouldInterpolate: false,
+                                                  intent: .defaultIntent) else {
+                            throw PDFiumError.io("Cannot encode page \(index + 1)")
+                        }
+                        var rect = CGRect(x: 0, y: 0, width: w, height: h)
+                        let box = Data(bytes: &rect, count: MemoryLayout<CGRect>.size)
+                        context.beginPDFPage([kCGPDFContextMediaBox: box] as CFDictionary)
+                        context.draw(image, in: rect)
+                        context.endPDFPage()
+                        written += 1
+                    }
+                }
+                return written
+            }
+        }
+        context.closePDF()
+        guard written > 0 else { throw PDFiumError.redaction("No pages to export") }
+        return Result(output: output as Data, pages: written, bytesIn: data.count, bytesOut: output.length)
     }
 
-    /// Render page to RGBA8888 (convert from PDFium BGRA).
+    /// PDFium can write RGBx directly into the redaction buffer.
     static func renderPageBitmap(page: FPDF_PAGE, width: Int, height: Int) throws -> [UInt8] {
-        guard let bitmap = FPDFBitmap_Create(Int32(width), Int32(height), 0) else {
-            throw PDFiumError.pdfium("FPDFBitmap_Create failed")
-        }
-        defer { FPDFBitmap_Destroy(bitmap) }
-        FPDFBitmap_FillRect(bitmap, 0, 0, Int32(width), Int32(height), FPDF_DWORD(0xFFFFFFFF))
-        FPDF_RenderPageBitmap(bitmap, page, 0, 0, Int32(width), Int32(height), 0, Int32(FPDF_ANNOT))
-        let stride = Int(FPDFBitmap_GetStride(bitmap))
-        guard let buffer = FPDFBitmap_GetBuffer(bitmap) else {
-            throw PDFiumError.pdfium("FPDFBitmap_GetBuffer nil")
-        }
-        var rgba = [UInt8](repeating: 0, count: width * height * 4)
-        rgba.withUnsafeMutableBytes { dstRaw in
-            guard let dst = dstRaw.bindMemory(to: UInt8.self).baseAddress else { return }
-            let src = buffer.bindMemory(to: UInt8.self, capacity: stride * height)
-            for y in 0..<height {
-                let row = src + y * stride
-                let drow = dst + y * width * 4
-                for x in 0..<width {
-                    let b = row[x * 4], g = row[x * 4 + 1], r = row[x * 4 + 2]
-                    drow[x * 4] = r; drow[x * 4 + 1] = g; drow[x * 4 + 2] = b; drow[x * 4 + 3] = 255
-                }
+        var pixels = [UInt8](repeating: 255, count: width * height * 4)
+        try pixels.withUnsafeMutableBytes { buffer in
+            guard let bitmap = FPDFBitmap_CreateEx(Int32(width), Int32(height), Int32(FPDFBitmap_BGRx),
+                                                   buffer.baseAddress, Int32(width * 4)) else {
+                throw PDFiumError.pdfium("FPDFBitmap_CreateEx failed")
             }
+            defer { FPDFBitmap_Destroy(bitmap) }
+            FPDF_RenderPageBitmap(bitmap, page, 0, 0, Int32(width), Int32(height), 0,
+                                  Int32(FPDF_ANNOT | FPDF_REVERSE_BYTE_ORDER))
         }
-        return rgba
+        return pixels
     }
 }

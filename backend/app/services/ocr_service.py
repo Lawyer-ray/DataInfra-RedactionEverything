@@ -54,6 +54,7 @@ class OCRService:
         self._health_checked_at = 0.0
         self._health_ready = False
         self._health_base_url = ""
+        self._binary_structure_url: str | None = None
 
     @staticmethod
     def _is_live_health_payload(data: dict) -> bool:
@@ -79,6 +80,7 @@ class OCRService:
             if resp.status_code == 200:
                 data = resp.json()
                 self._health_ready = self._is_live_health_payload(data)
+                self._binary_structure_url = base_url if data.get("structure_binary") is True else None
                 self._health_checked_at = now
                 self._health_base_url = base_url
                 return self._health_ready
@@ -114,12 +116,23 @@ class OCRService:
             )
         return ocr_breaker.call_sync(_request)
 
-    def _do_structure_request(self, image_b64: str) -> httpx.Response:
+    def _do_structure_request(self, image: bytes) -> httpx.Response:
         """Execute a PP-StructureV3 request through the OCR microservice."""
         def _request():
+            base_url = self.base_url
+            if self._binary_structure_url == base_url:
+                response = self._ocr_client.post(
+                    f"{base_url}/structure/raw",
+                    content=image,
+                    headers={"Content-Type": "application/octet-stream"},
+                )
+                if response.status_code not in {404, 405, 415}:
+                    return response
+                # A service restart may have switched back to Paddle after /health.
+                self._binary_structure_url = None
             return self._ocr_client.post(
-                f"{self.base_url}/structure",
-                json={"image": image_b64},
+                f"{base_url}/structure",
+                json={"image": base64.b64encode(image).decode("ascii")},
             )
         return ocr_breaker.call_sync(_request)
 
@@ -193,11 +206,9 @@ class OCRService:
         if not image_bytes:
             return []
 
-        image_b64 = base64.b64encode(image_bytes).decode("utf-8")
-
         try:
             resp = retry_sync(
-                self._do_structure_request, image_b64,
+                self._do_structure_request, image_bytes,
                 max_retries=1, base_delay=1.0,
                 retryable_exceptions=RETRYABLE_HTTPX,
             )

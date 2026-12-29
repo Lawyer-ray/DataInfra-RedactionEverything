@@ -272,7 +272,9 @@ ner_pool * ner_pool_create(const char * model_path, int n_ctx, int n_threads, in
     cparams.n_ctx = ctx_size;
     cparams.n_seq_max = (uint32_t)n;
     cparams.n_batch = 2048;
-    cparams.n_ubatch = 2048;
+    // Chunk prompt prefill without reducing the per-sequence token budget.
+    // A 2048-token physical batch reserves >1 GiB of Metal scratch space.
+    cparams.n_ubatch = 256;
     cparams.n_threads = n_threads > 0 ? n_threads : 6;
     cparams.n_threads_batch = cparams.n_threads;
     cparams.no_perf = false;

@@ -98,22 +98,38 @@ public enum ImageRedaction {
         case .blur:
             // Optional: box blur approximating Gaussian radius (only used when explicitly requested).
             let radius = max(1, Int(Double(blurRadiusBase) + (Double(s) / Double(strengthMax)) * Double(blurRadiusMaxSpan)))
-            let src = pixels
+            // Sliding box filter with edge replication. Snapshot only the ROI
+            // and round once after both passes to preserve the original pixels.
+            let rowSize = w * channels
+            var source = [UInt8]()
+            source.reserveCapacity(h * rowSize)
             for y in y1..<y2 {
-                for x in x1..<x2 {
-                    var sum = [Int](repeating: 0, count: channels)
-                    var cnt = 0
-                    for dy in -radius...radius {
-                        let yy = max(y1, min(y2 - 1, y + dy))
-                        for dx in -radius...radius {
-                            let xx = max(x1, min(x2 - 1, x + dx))
-                            let p = (yy * width + xx) * channels
-                            for c in 0..<channels { sum[c] += Int(src[p + c]) }
-                            cnt += 1
-                        }
+                let start = (y * width + x1) * channels
+                source.append(contentsOf: pixels[start..<(start + rowSize)])
+            }
+            let area = (2 * radius + 1) * (2 * radius + 1)
+            var columns = [Int](repeating: 0, count: rowSize)
+            for dy in -radius...radius {
+                let row = min(h - 1, max(0, dy)) * rowSize
+                for i in 0..<rowSize { columns[i] += Int(source[row + i]) }
+            }
+            for y in 0..<h {
+                let start = ((y + y1) * width + x1) * channels
+                for c in 0..<channels {
+                    var sum = 0
+                    for dx in -radius...radius {
+                        sum += columns[min(w - 1, max(0, dx)) * channels + c]
                     }
-                    let dst = (y * width + x) * channels
-                    for c in 0..<channels { pixels[dst + c] = UInt8(sum[c] / max(1, cnt)) }
+                    for x in 0..<w {
+                        pixels[start + x * channels + c] = UInt8(sum / area)
+                        sum += columns[min(w - 1, x + radius + 1) * channels + c]
+                             - columns[max(0, x - radius) * channels + c]
+                    }
+                }
+                let add = min(h - 1, y + radius + 1) * rowSize
+                let drop = max(0, y - radius) * rowSize
+                for i in 0..<rowSize {
+                    columns[i] += Int(source[add + i]) - Int(source[drop + i])
                 }
             }
         }
@@ -130,7 +146,26 @@ public enum ImageRedaction {
 
     public static func decodeRGBA(data: Data) -> (pixels: [UInt8], width: Int, height: Int)? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil),
-              let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+              CGImageSourceGetCount(src) > 0 else { return nil }
+        let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+        let orientation = (props?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        let cg: CGImage
+        if (2...8).contains(orientation) {
+            // Vision returns upright coordinates. Bake EXIF rotation/mirroring
+            // into the full-resolution pixels used by both review and export.
+            guard let width = props?[kCGImagePropertyPixelWidth] as? Int,
+                  let height = props?[kCGImagePropertyPixelHeight] as? Int else { return nil }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: max(width, height),
+            ]
+            guard let upright = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else { return nil }
+            cg = upright
+        } else {
+            guard let original = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+            cg = original
+        }
         let w = cg.width, h = cg.height
         var buf = [UInt8](repeating: 0, count: w * h * 4)
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()

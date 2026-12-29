@@ -1,12 +1,21 @@
 // Copyright 2026 DataInfra-RedactionEverything Contributors
 
-import { startTransition, useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import {
+  startTransition,
+  useState,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from 'react';
 import { useUndoRedo } from '@/hooks/useUndoRedo';
-import { authFetch, authenticatedBlobUrl, revokeObjectUrl } from '@/services/api-client';
+import { ORIGINAL_PAGE_BODY, usePageImage } from '@/hooks/usePageImage';
 import { showToast } from '@/components/Toast';
 import { t } from '@/i18n';
 import { localizeErrorMessage } from '@/utils/localizeError';
-import { runVisionDetectionPages, safeJson } from '../utils';
+import { editorChannelName, matchesEditorPage, newEditorFragment } from '../image-editor-channel';
+import { runVisionDetectionPages } from '../utils';
 import type { FileInfo, BoundingBox, VisionTypeConfig } from '../types';
 
 export interface UsePlaygroundImageOptions {
@@ -20,33 +29,6 @@ export interface UsePlaygroundImageOptions {
   bidKeepNames?: string[];
 }
 
-interface PreviewImageResponse {
-  image_base64?: string;
-}
-
-function asPngDataUrl(imageBase64: string | undefined): string {
-  if (!imageBase64) return '';
-  return imageBase64.startsWith('data:') ? imageBase64 : `data:image/png;base64,${imageBase64}`;
-}
-
-function isTiffFilename(filename: string | undefined): boolean {
-  return /\.(?:tif|tiff)$/i.test(filename || '');
-}
-
-// Cap for the base64 page-image caches below. Without a cap the redacted
-// cache (key includes version + box signature) grows unbounded.
-const PAGE_IMAGE_CACHE_LIMIT = 24;
-
-function setCacheWithLimit(cache: Map<string, string>, key: string, value: string): void {
-  if (cache.has(key)) cache.delete(key);
-  cache.set(key, value);
-  while (cache.size > PAGE_IMAGE_CACHE_LIMIT) {
-    const oldestKey = cache.keys().next().value;
-    if (oldestKey === undefined) break;
-    cache.delete(oldestKey);
-  }
-}
-
 export function usePlaygroundImage(options: UsePlaygroundImageOptions) {
   const {
     fileInfo,
@@ -58,175 +40,80 @@ export function usePlaygroundImage(options: UsePlaygroundImageOptions) {
     bidKeepNames = [],
   } = options;
   const bidKeepKey = bidKeepNames.join('\n');
-  const bidKeepList = useMemo(
-    () => bidKeepKey.split('\n').filter(Boolean),
-    [bidKeepKey],
-  );
+  const bidKeepList = useMemo(() => bidKeepKey.split('\n').filter(Boolean), [bidKeepKey]);
 
   const [boundingBoxes, setBoundingBoxes] = useState<BoundingBox[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
-  const [imageUrl, setImageUrl] = useState('');
-  const [redactedImageUrl, setRedactedImageUrl] = useState('');
-  const [redactedImageError, setRedactedImageError] = useState<string | null>(null);
   const imageHistory = useUndoRedo<BoundingBox[]>();
 
-  const imageObjectUrlRef = useRef<string | null>(null);
-  const redactedImageObjectUrlRef = useRef<string | null>(null);
   const popoutChannelRef = useRef<BroadcastChannel | null>(null);
   const popoutTimerRef = useRef<number | null>(null);
   const visionAbortRef = useRef<AbortController | null>(null);
   const currentPageRef = useRef(currentPage);
   const boundingBoxesRef = useRef<BoundingBox[]>([]);
-  // Per-page cached original image (data URL). Switches pages instantly and
-  // avoids the blank-flash while the POST /preview-image is in flight.
-  const pageImageCacheRef = useRef<Map<string, string>>(new Map());
-  const pageImageRequestRef = useRef<Map<string, Promise<string>>>(new Map());
-  const redactedPageImageCacheRef = useRef<Map<string, string>>(new Map());
-  const redactedPageImageRequestRef = useRef<Map<string, Promise<string>>>(new Map());
-
   const totalPages = Math.max(1, Number(fileInfo?.page_count || 1));
   const isScannedPdfMode =
     !!fileInfo &&
     (fileInfo.file_type === 'pdf_scanned' ||
       (fileInfo.file_type === 'pdf' && !!fileInfo.is_scanned));
   const isTiffImageMode =
-    !!fileInfo && fileInfo.file_type === 'image' && isTiffFilename(fileInfo.filename);
+    !!fileInfo && fileInfo.file_type === 'image' && /\.(?:tif|tiff)$/i.test(fileInfo.filename);
   const needsBrowserSafeImagePreview = isScannedPdfMode || isTiffImageMode;
   const shouldLoadRedactedPreview =
     previewRedacted || (showRedactedPreview ?? redactionVersion > 0);
-  const visibleBoxes = boundingBoxes.filter((box) => Number(box.page || 1) === currentPage);
+  const visibleBoxes = useMemo(
+    () => boundingBoxes.filter((box) => Number(box.page || 1) === currentPage),
+    [boundingBoxes, currentPage],
+  );
+  const fileId =
+    isScannedPdfMode || fileInfo?.file_type === 'image' ? fileInfo?.file_id : undefined;
+  const { url: imageUrl, failed: originalFailed } = usePageImage({
+    fileId,
+    page: currentPage,
+    totalPages,
+    previewBody: needsBrowserSafeImagePreview ? ORIGINAL_PAGE_BODY : undefined,
+  });
+  useEffect(() => {
+    if (originalFailed) showToast(t('common.loadFailed'), 'error');
+  }, [originalFailed]);
+
+  const previewBody = useMemo(() => {
+    if (!shouldLoadRedactedPreview || !(needsBrowserSafeImagePreview || previewRedacted)) return;
+    return JSON.stringify({
+      bounding_boxes: visibleBoxes
+        .filter((box) => box.selected !== false)
+        .map((box) => ({ ...box, page: Number(box.page || currentPage) })),
+      config: {
+        replacement_mode: 'structured',
+        entity_types: [],
+        custom_replacements: {},
+        image_redaction_method: imageRedactionMethod,
+        bid_mode: bidMode,
+        bid_keep_names: bidKeepList,
+      },
+    });
+  }, [
+    shouldLoadRedactedPreview,
+    needsBrowserSafeImagePreview,
+    previewRedacted,
+    visibleBoxes,
+    currentPage,
+    imageRedactionMethod,
+    bidMode,
+    bidKeepList,
+  ]);
+  const { url: redactedImageUrl, failed: redactedFailed } = usePageImage({
+    fileId: shouldLoadRedactedPreview && (previewBody || redactionVersion > 0) ? fileId : undefined,
+    page: currentPage,
+    totalPages,
+    previewBody,
+    redactedVersion: redactionVersion,
+  });
+  const redactedImageError = redactedFailed ? t('playground.redactedPreviewFailed') : null;
 
   useEffect(() => {
     setCurrentPage(1);
-    pageImageCacheRef.current.clear();
-    pageImageRequestRef.current.clear();
-    redactedPageImageCacheRef.current.clear();
-    redactedPageImageRequestRef.current.clear();
   }, [fileInfo?.file_id]);
-
-  // --- Image URL resolution ---
-  const imageUrlRaw = fileInfo ? `/api/v1/files/${fileInfo.file_id}/download` : '';
-
-  const loadOriginalPreviewPage = useCallback((fileId: string, page: number) => {
-    const key = `${fileId}:${page}`;
-    const cached = pageImageCacheRef.current.get(key);
-    if (cached) return Promise.resolve(cached);
-
-    const pending = pageImageRequestRef.current.get(key);
-    if (pending) return pending;
-
-    const request = authFetch(`/api/v1/redaction/${fileId}/preview-image?page=${page}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        bounding_boxes: [],
-        config: {
-          replacement_mode: 'structured',
-          entity_types: [],
-          custom_replacements: {},
-        },
-      }),
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await safeJson<PreviewImageResponse>(res);
-        const resolved = asPngDataUrl(data.image_base64);
-        if (!resolved) throw new Error('Missing image_base64');
-        setCacheWithLimit(pageImageCacheRef.current, key, resolved);
-        return resolved;
-      })
-      .finally(() => {
-        pageImageRequestRef.current.delete(key);
-      });
-
-    pageImageRequestRef.current.set(key, request);
-    return request;
-  }, []);
-
-  const loadRedactedPreviewPage = useCallback(
-    (
-      fileId: string,
-      page: number,
-      selectedPageBoxes: BoundingBox[],
-      version: number,
-    ): Promise<string> => {
-      const boxSignature = selectedPageBoxes
-        .map((box) =>
-          [
-            box.id,
-            box.type,
-            box.x,
-            box.y,
-            box.width,
-            box.height,
-            box.selected === false ? '0' : '1',
-          ].join(':'),
-        )
-        .join('|');
-      const key = `${fileId}:${page}:${version}:${imageRedactionMethod}:${bidMode ? 'bid' : 'std'}:${bidKeepKey}:${boxSignature}`;
-      const cached = redactedPageImageCacheRef.current.get(key);
-      if (cached) return Promise.resolve(cached);
-
-      const pending = redactedPageImageRequestRef.current.get(key);
-      if (pending) return pending;
-
-      const request = authFetch(`/api/v1/redaction/${fileId}/preview-image?page=${page}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          bounding_boxes: selectedPageBoxes,
-          config: {
-            replacement_mode: 'structured',
-            entity_types: [],
-            custom_replacements: {},
-            image_redaction_method: imageRedactionMethod,
-            bid_mode: bidMode,
-            bid_keep_names: bidKeepList,
-          },
-        }),
-      })
-        .then(async (res) => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const data = await safeJson<PreviewImageResponse>(res);
-          const resolved = asPngDataUrl(data.image_base64);
-          if (!resolved) throw new Error('Missing image_base64');
-          setCacheWithLimit(redactedPageImageCacheRef.current, key, resolved);
-          return resolved;
-        })
-        .finally(() => {
-          redactedPageImageRequestRef.current.delete(key);
-        });
-
-      redactedPageImageRequestRef.current.set(key, request);
-      return request;
-    },
-    [imageRedactionMethod, bidMode, bidKeepKey, bidKeepList],
-  );
-
-  const prefetchPage = useCallback(
-    (fileId: string, page: number) => {
-      if (page < 1 || page > totalPages) return;
-      const key = `${fileId}:${page}`;
-      if (pageImageCacheRef.current.has(key)) return;
-      if (pageImageRequestRef.current.has(key)) return;
-      loadOriginalPreviewPage(fileId, page).catch(() => {
-        /* silent prefetch failure */
-      });
-    },
-    [loadOriginalPreviewPage, totalPages],
-  );
-
-  const scheduleNeighborPrefetch = useCallback(
-    (fileId: string, page: number) => {
-      // Defer to idle time so the active page's fetch/render isn't contended.
-      const defer =
-        (window as unknown as { requestIdleCallback?: (cb: () => void) => number })
-          .requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 300));
-      defer(() => prefetchPage(fileId, page - 1));
-      defer(() => prefetchPage(fileId, page + 1));
-    },
-    [prefetchPage],
-  );
 
   useEffect(() => {
     setCurrentPage((prev) => Math.min(Math.max(1, prev), totalPages));
@@ -246,158 +133,8 @@ export function usePlaygroundImage(options: UsePlaygroundImageOptions) {
       if (popoutTimerRef.current !== null) clearInterval(popoutTimerRef.current);
       popoutChannelRef.current?.close();
       visionAbortRef.current?.abort();
-      revokeObjectUrl(imageObjectUrlRef.current);
-      revokeObjectUrl(redactedImageObjectUrlRef.current);
     };
   }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!imageUrlRaw) {
-      revokeObjectUrl(imageObjectUrlRef.current);
-      imageObjectUrlRef.current = null;
-      setImageUrl('');
-      return;
-    }
-
-    if (needsBrowserSafeImagePreview && fileInfo) {
-      const cacheKey = `${fileInfo.file_id}:${currentPage}`;
-      const cached = pageImageCacheRef.current.get(cacheKey);
-      if (cached) {
-        revokeObjectUrl(imageObjectUrlRef.current);
-        imageObjectUrlRef.current = null;
-        setImageUrl(cached);
-        // Kick off neighbor prefetch without blocking the UI.
-        scheduleNeighborPrefetch(fileInfo.file_id, currentPage);
-        return;
-      }
-
-      loadOriginalPreviewPage(fileInfo.file_id, currentPage)
-        .then((resolved) => {
-          if (cancelled) return;
-          revokeObjectUrl(imageObjectUrlRef.current);
-          imageObjectUrlRef.current = null;
-          setImageUrl(resolved);
-          scheduleNeighborPrefetch(fileInfo.file_id, currentPage);
-        })
-        .catch(() => {
-          // PDF page renders and TIFF browser-safe previews are already the
-          // fallback path. Keep the previous image instead of showing a broken
-          // image icon when preview rendering fails.
-        });
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    authenticatedBlobUrl(imageUrlRaw)
-      .then((url) => {
-        if (cancelled) {
-          revokeObjectUrl(url);
-          return;
-        }
-        revokeObjectUrl(imageObjectUrlRef.current);
-        imageObjectUrlRef.current = url;
-        setImageUrl(url);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        revokeObjectUrl(imageObjectUrlRef.current);
-        imageObjectUrlRef.current = null;
-        setImageUrl(imageUrlRaw);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    imageUrlRaw,
-    needsBrowserSafeImagePreview,
-    fileInfo,
-    currentPage,
-    scheduleNeighborPrefetch,
-    loadOriginalPreviewPage,
-  ]);
-
-  // --- Redacted image URL resolution ---
-  useEffect(() => {
-    let cancelled = false;
-    const isRawImageMode = fileInfo?.file_type === 'image';
-    const isVisualResult = Boolean(fileInfo && (isScannedPdfMode || isRawImageMode));
-    if (!fileInfo || !isVisualResult || !shouldLoadRedactedPreview) {
-      revokeObjectUrl(redactedImageObjectUrlRef.current);
-      redactedImageObjectUrlRef.current = null;
-      setRedactedImageUrl('');
-      setRedactedImageError(null);
-      return;
-    }
-
-    if (needsBrowserSafeImagePreview || previewRedacted) {
-      const selectedPageBoxes = boundingBoxes
-        .filter((box) => Number(box.page || 1) === currentPage && box.selected !== false)
-        .map((box) => ({
-          ...box,
-          page: Number(box.page || currentPage),
-        }));
-
-      loadRedactedPreviewPage(fileInfo.file_id, currentPage, selectedPageBoxes, redactionVersion)
-        .then((resolved) => {
-          if (!cancelled) {
-            setRedactedImageUrl(resolved);
-            setRedactedImageError(null);
-          }
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setRedactedImageUrl('');
-            setRedactedImageError(t('playground.redactedPreviewFailed'));
-          }
-        });
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    if (redactionVersion <= 0) {
-      revokeObjectUrl(redactedImageObjectUrlRef.current);
-      redactedImageObjectUrlRef.current = null;
-      setRedactedImageUrl('');
-      setRedactedImageError(null);
-      return;
-    }
-
-    const raw = `/api/v1/files/${fileInfo.file_id}/download?redacted=true`;
-    authenticatedBlobUrl(raw)
-      .then((url) => {
-        if (cancelled) {
-          revokeObjectUrl(url);
-          return;
-        }
-        revokeObjectUrl(redactedImageObjectUrlRef.current);
-        redactedImageObjectUrlRef.current = url;
-        setRedactedImageUrl(url);
-        setRedactedImageError(null);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        revokeObjectUrl(redactedImageObjectUrlRef.current);
-        redactedImageObjectUrlRef.current = null;
-        setRedactedImageUrl('');
-        setRedactedImageError(t('playground.redactedPreviewFailed'));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    fileInfo,
-    isScannedPdfMode,
-    needsBrowserSafeImagePreview,
-    previewRedacted,
-    boundingBoxes,
-    currentPage,
-    redactionVersion,
-    shouldLoadRedactedPreview,
-    loadRedactedPreviewPage,
-  ]);
 
   // --- Box operations ---
   const toggleBox = useCallback((id: string) => {
@@ -523,37 +260,45 @@ export function usePlaygroundImage(options: UsePlaygroundImageOptions) {
   );
 
   // --- Popout support ---
+  // The new window may finish loading after a page request. Send the current
+  // snapshot on its handshake, not the values captured at the original click.
+  const popoutPage = useRef({ fileId, imageUrl, boxes: visibleBoxes, currentPage, totalPages });
+  useLayoutEffect(() => {
+    popoutPage.current = { fileId, imageUrl, boxes: visibleBoxes, currentPage, totalPages };
+  }, [fileId, imageUrl, visibleBoxes, currentPage, totalPages]);
   const openPopout = useCallback(
     (visionTypes: VisionTypeConfig[]) => {
-      popoutChannelRef.current?.close();
-      const ch = new BroadcastChannel('playground-image-popout');
-      popoutChannelRef.current = ch;
-      const popoutImageUrl = needsBrowserSafeImagePreview ? imageUrl : imageUrlRaw;
+      const fragment = newEditorFragment();
+      const ch = new BroadcastChannel(editorChannelName(fragment));
 
       const sendInit = () => {
         ch.postMessage({
           type: 'init',
-          imageUrl: popoutImageUrl,
-          rawImageUrl: popoutImageUrl,
-          currentPage,
-          totalPages,
-          boxes: visibleBoxes,
+          ...popoutPage.current,
           visionTypes: visionTypes.map((vt) => ({ id: vt.id, name: vt.name, color: '#6366F1' })),
         });
       };
 
       ch.onmessage = (event: MessageEvent) => {
         const data = event.data;
-        if (data?.type === 'popout-ready') sendInit();
-        if (data?.type === 'boxes-sync') {
+        if (ch !== popoutChannelRef.current || !data) return;
+        if (data.type === 'popout-ready') return sendInit();
+        const { fileId, currentPage: activePage, totalPages, imageUrl } = popoutPage.current;
+        if (!matchesEditorPage(data, fileId, activePage)) return;
+        if (data.type === 'page-change') {
+          const nextPage = Number(data.page);
+          if (Number.isInteger(nextPage))
+            setCurrentPage(Math.min(Math.max(1, nextPage), totalPages));
+          return;
+        }
+        if (!imageUrl) return;
+        if (data.type === 'boxes-sync') {
           setBoundingBoxes((prev) => {
-            const activePage = currentPageRef.current;
             const visiblePrev = prev.filter((box) => Number(box.page || 1) === activePage);
             return mergeBoxesForPage(prev, data.boxes ?? [], visiblePrev, activePage);
           });
         }
-        if (data?.type === 'boxes-commit') {
-          const activePage = currentPageRef.current;
+        if (data.type === 'boxes-commit') {
           // Compute prev/next outside the setState updater so the updater stays
           // pure (StrictMode double-invokes updaters, which would double-push
           // onto the undo stack).
@@ -573,20 +318,22 @@ export function usePlaygroundImage(options: UsePlaygroundImageOptions) {
           imageHistory.save(prevAll);
           setBoundingBoxes(nextAll);
         }
-        if (data?.type === 'page-change') {
-          const nextPage = Number(data.page || 1);
-          setCurrentPage(Math.min(Math.max(1, nextPage), totalPages));
-        }
       };
 
       const popup = window.open(
-        '/playground/image-editor',
+        `/playground/image-editor${fragment}`,
         '_blank',
         'width=1200,height=900,scrollbars=yes,resizable=yes',
       );
+      if (!popup) {
+        ch.close();
+        return;
+      }
+      popoutChannelRef.current?.close();
+      popoutChannelRef.current = ch;
       if (popoutTimerRef.current !== null) clearInterval(popoutTimerRef.current);
       popoutTimerRef.current = window.setInterval(() => {
-        if (popup && popup.closed) {
+        if (popup.closed && popoutChannelRef.current === ch) {
           if (popoutTimerRef.current !== null) clearInterval(popoutTimerRef.current);
           popoutTimerRef.current = null;
           ch.close();
@@ -594,38 +341,23 @@ export function usePlaygroundImage(options: UsePlaygroundImageOptions) {
         }
       }, 1000);
     },
-    [
-      needsBrowserSafeImagePreview,
-      imageUrl,
-      imageUrlRaw,
-      visibleBoxes,
-      currentPage,
-      totalPages,
-      mergeBoxesForPage,
-      imageHistory,
-    ],
+    [mergeBoxesForPage, imageHistory],
   );
 
   useEffect(() => {
-    const channel = popoutChannelRef.current;
-    if (!channel) return;
-    channel.postMessage({ type: 'boxes-update', boxes: visibleBoxes });
-  }, [visibleBoxes]);
+    // Replace the bitmap, page identity and annotations atomically. Never
+    // broadcast a large data URL for a box-only edit.
+    popoutChannelRef.current?.postMessage({ type: 'page-update', ...popoutPage.current });
+  }, [fileId, currentPage, totalPages, imageUrl]);
 
   useEffect(() => {
-    const channel = popoutChannelRef.current;
-    if (!channel) return;
-    channel.postMessage({ type: 'page-update', currentPage, totalPages });
-  }, [currentPage, totalPages]);
-
-  useEffect(() => {
-    const channel = popoutChannelRef.current;
-    if (!channel) return;
-    channel.postMessage({
-      type: 'image-update',
-      imageUrl: needsBrowserSafeImagePreview ? imageUrl : imageUrlRaw || imageUrl,
+    popoutChannelRef.current?.postMessage({
+      type: 'boxes-update',
+      fileId,
+      currentPage,
+      boxes: visibleBoxes,
     });
-  }, [imageUrlRaw, imageUrl, needsBrowserSafeImagePreview]);
+  }, [fileId, currentPage, visibleBoxes]);
 
   return {
     boundingBoxes,
